@@ -131,7 +131,7 @@ public sealed class GameRenderer : IDisposable
         _animTime += dt;
     }
 
-    public void DrawMainMenu(SpriteBatch spriteBatch, int selectedIndex, bool showSettings)
+    public void DrawMainMenu(SpriteBatch spriteBatch, int selectedIndex, bool showSettings, HeroId selectedHero = HeroId.Kael)
     {
         const int w = GameConstants.VirtualWidth;
         const int h = GameConstants.VirtualHeight;
@@ -175,11 +175,11 @@ public sealed class GameRenderer : IDisposable
 
         // 5. Menu buttons (START GAME, PRACTICE, SETTINGS) using menu_btn_selected / menu_btn_normal
         string[] items = ["START GAME", "PRACTICE", "SETTINGS"];
-        int startY = 106;
-        int spacing = 44;
-        const int btnW = 164;
-        const int btnHSelected = 40;
-        const int btnHNormal = 36;
+        int startY = 98;
+        int spacing = 40;
+        const int btnW = 160;
+        const int btnHSelected = 36;
+        const int btnHNormal = 32;
 
         bool hasSelectedTex = _sprites.TryGetValue("menu_btn_selected", out SpriteStrip selectedBtn);
         bool hasNormalTex = _sprites.TryGetValue("menu_btn_normal", out SpriteStrip normalBtn);
@@ -210,6 +210,35 @@ public sealed class GameRenderer : IDisposable
             PixelFont.DrawStringCentered(spriteBatch, _pixel, items[i], new Vector2(logoCenterX, textY), textColor, 2);
         }
 
+        // 5b. Active Hero Roster Selector (< KAEL / MAGMA / VOLT >) with live sprite preview
+        int heroBoxW = 160;
+        int heroBoxH = 38;
+        int heroBoxX = logoCenterX - heroBoxW / 2;
+        int heroBoxY = 206;
+        Color heroAccent = GetHeroColor(selectedHero);
+        spriteBatch.Draw(_pixel, new Rectangle(heroBoxX, heroBoxY, heroBoxW, heroBoxH), new Color(14, 22, 34, 215));
+        DrawBracketCorners(spriteBatch, heroBoxX, heroBoxY, heroBoxW, heroBoxH, heroAccent * 0.85f);
+
+        string heroKey = selectedHero.ToString().ToLowerInvariant();
+        if (_sprites.TryGetValue($"{heroKey}_idle", out SpriteStrip previewStrip)
+            || _sprites.TryGetValue($"{heroKey}_run", out previewStrip))
+        {
+            int pFrame = (int)(_animTime * 4f) % previewStrip.FrameCount;
+            var pSrc = new Rectangle(pFrame * previewStrip.FrameWidth, 0, previewStrip.FrameWidth, previewStrip.FrameHeight);
+            spriteBatch.Draw(previewStrip.Texture, new Rectangle(heroBoxX + 6, heroBoxY + 2, 34, 34), pSrc, Color.White);
+        }
+
+        string heroLabel = selectedHero.ToString().ToUpperInvariant();
+        string heroElem = selectedHero switch
+        {
+            HeroId.Kael => "WATER",
+            HeroId.Magma => "FIRE",
+            HeroId.Volt => "ELECTRICITY",
+            _ => "GIFTED"
+        };
+        PixelFont.DrawStringCentered(spriteBatch, _pixel, $"< {heroLabel} >", new Vector2(heroBoxX + 100, heroBoxY + 10), heroAccent, 1);
+        PixelFont.DrawStringCentered(spriteBatch, _pixel, heroElem, new Vector2(heroBoxX + 100, heroBoxY + 23), new Color(168, 186, 200), 1);
+
         // 6. Settings placeholder modal
         if (showSettings)
         {
@@ -232,7 +261,7 @@ public sealed class GameRenderer : IDisposable
         int fy = h - footerH;
         spriteBatch.Draw(_pixel, new Rectangle(0, fy, w, footerH), new Color(8, 12, 18, 224));
         spriteBatch.Draw(_pixel, new Rectangle(0, fy, w, 1), new Color(72, 108, 128, 140));
-        PixelFont.DrawString(spriteBatch, _pixel, "[A] SELECT   [B] BACK", new Vector2(10, fy + 5), new Color(172, 192, 206), 1);
+        PixelFont.DrawString(spriteBatch, _pixel, "[A] SELECT  [B] BACK  [< >] HERO", new Vector2(10, fy + 5), new Color(172, 192, 206), 1);
         PixelFont.DrawStringRight(spriteBatch, _pixel, "V0.1", new Vector2(w - 10, fy + 5), new Color(148, 170, 186), 1);
 
         spriteBatch.End();
@@ -1016,6 +1045,7 @@ public sealed class GameRenderer : IDisposable
     private static Color GetHeroColor(HeroId heroId) => heroId switch
     {
         HeroId.Kael => new Color(72, 224, 255),
+        HeroId.Magma => new Color(255, 108, 42),
         HeroId.Fia => new Color(255, 108, 56),
         HeroId.Erda => new Color(180, 205, 88),
         HeroId.Vind => new Color(220, 245, 255),

@@ -18,7 +18,8 @@ public enum HeroId
     Fia,
     Erda,
     Vind,
-    Volt
+    Volt,
+    Magma
 }
 
 public enum ReactionType

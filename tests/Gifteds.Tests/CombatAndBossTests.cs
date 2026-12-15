@@ -170,4 +170,42 @@ public sealed class CombatAndBossTests
         Assert.Equal(OmnikMode.Autopilot, boss.Phase);
         Assert.All(boss.Tethers, t => Assert.False(t.IsActive));
     }
+
+    [Fact]
+    public void Magma_SpawnsAsFireHero_BuildsThermalPressureAndGlassCannonRisk()
+    {
+        TileMap map = TileMap.CreatePracticeArena();
+        var session = new GameSession(map, initialPlayerCount: 1, isPractice: true, primaryHero: HeroId.Magma);
+        var input = new ScriptedInputProvider { ActivePlayerCount = 1 };
+
+        Assert.Single(session.Heroes);
+        HeroEntity magma = session.Heroes[0];
+        Assert.Equal(HeroId.Magma, magma.HeroId);
+        Assert.Equal(ElementType.Fire, magma.Element);
+
+        // Primary Fireball (Ognista Iskra) builds Thermal Pressure
+        input.SetState(0, PlayerInputState.Empty with { PrimaryAttackPressed = true });
+        session.Update(input, GameConstants.FixedDeltaTime);
+        Assert.Contains(session.Projectiles, p => p.IsPlayerOwned && p.Element == ElementType.Fire);
+        Assert.True(magma.ThermalPressure > 0f);
+        Assert.True(magma.DamageMultiplier > 1f);
+
+        // Burning Dash Trail (Zaplon / Zryw Zaru)
+        input.SetState(0, PlayerInputState.Empty with { DashPressed = true, MoveX = 1f });
+        session.Update(input, GameConstants.FixedDeltaTime);
+        Assert.Contains(session.Hazards, h => h.Element == ElementType.Fire);
+
+        // Step past dash i-frames, then verify Overheated glass-cannon risk (+25% incoming damage)
+        input.SetState(0, PlayerInputState.Empty);
+        for (int i = 0; i < 20; i++)
+        {
+            session.Update(input, GameConstants.FixedDeltaTime);
+        }
+
+        magma.AddThermalPressure(100f);
+        Assert.True(magma.IsOverheated);
+        float hpBefore = magma.Hp;
+        Assert.True(magma.TakeDamage(20f));
+        Assert.Equal(hpBefore - 25f, magma.Hp, precision: 2);
+    }
 }
