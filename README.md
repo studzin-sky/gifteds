@@ -14,7 +14,8 @@
   - **Svalbard Practice Range (`PRACTICE`):** Enemy-free movement, jump, drop-through, and combat sandbox starting solo as **Kael**.
 - **Playable Heroes & Combat:**
   - **Kael (Water):** *Hydro-Cięcie* (cuts Puppeteer tethers), *Wodny Zryw*, *Gejzer*, *Wir Pływu*, Ultimate *Przypływ* — full pixel-art sprite set (`idle`, `run`, `jump`, `attack`).
-  - **Volt / Hanka (Electricity):** *Drenaż Mocy*, *Przeskok / Fade*, *Spięcie*, Ultimate *Przeciążenie (EMP)* — `run` strip live, joins as P2 with a 2nd gamepad or `F2`.
+  - **Magma — Lucia Greco (Fire / Sicily, Etna):** Glass-cannon rushdown with *Ciśnienie Termiczne* (Thermal Pressure passive: consecutive attacks/dashes boost damage up to +40% and speed +20%, leaving scorching ash at max heat at the cost of +25% incoming damage), *Ognista Iskra*, *Zapłon*, *Wybuch Magmy*, *Płonąca Tarcza*, Ultimate *Inferno* — full pixel-art sprite set (`idle`, `run`, `jump`, `attack`).
+  - **Volt / Hanka (Electricity):** *Drenaż Mocy*, *Przeskok / Fade*, *Spięcie*, Ultimate *Przeciążenie (EMP)* — `run` strip live, selectable in Main Menu (`< >`) or joins as P2 with a 2nd gamepad / `F2`.
   - **Assist System (`LB`/`RB`)**, **7 Elemental Reactions**, **Capacitor Mods**, and **1–4 player co-op** (dynamic zoom camera, 2 s revive, 2 s catch-up teleport).
 
 ---

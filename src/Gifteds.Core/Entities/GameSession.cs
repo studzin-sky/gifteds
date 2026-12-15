@@ -12,14 +12,19 @@ public sealed class GameSession
     private readonly List<Vector2> _playerSpawns = new();
     private float _drainElementTickTimer;
 
-    public GameSession(TileMap map, int initialPlayerCount = 2, bool isPractice = false)
+    private readonly HeroId _primaryHero;
+
+    public GameSession(TileMap map, int initialPlayerCount = 2, bool isPractice = false, HeroId primaryHero = HeroId.Kael)
     {
         Map = map;
         IsPractice = isPractice;
+        _primaryHero = primaryHero;
         LoadSpawnsFromMap(initialPlayerCount);
         SetMimorMessage(
             isPractice
-                ? "M.I.M.I.R.: Svalbard Practice Range. Test movement, jumps and Hydro-Cut, Kael."
+                ? primaryHero == HeroId.Magma
+                    ? "M.I.M.I.R.: Lucia, twoja temperatura psuje kalibracje czujnikow. Testuj ogien z dala od rur."
+                    : $"M.I.M.I.R.: Svalbard Practice Range. Test movement and abilities, {primaryHero.ToString().ToUpperInvariant()}."
                 : "M.I.M.I.R.: Port Valparaiso. Vektor kontroluje omniki wiazkami. Odetnij je.",
             6.0f);
     }
@@ -105,9 +110,9 @@ public sealed class GameSession
     {
         HeroId heroId = playerIndex switch
         {
-            0 => HeroId.Kael,
-            1 => HeroId.Volt,
-            2 => HeroId.Fia,
+            0 => _primaryHero,
+            1 => _primaryHero == HeroId.Volt ? HeroId.Kael : HeroId.Volt,
+            2 => _primaryHero == HeroId.Magma ? HeroId.Kael : HeroId.Magma,
             _ => HeroId.Erda
         };
 
@@ -184,6 +189,20 @@ public sealed class GameSession
             {
                 PendingVfx.Add(new VfxEvent(VfxKind.FadeSpark, hero.Center, hero.Center, new Color(110, 225, 255), 18f));
             }
+            else if (hero.HeroId == HeroId.Magma)
+            {
+                hero.AddThermalPressure(18f);
+                // Zaplon / Zryw Zaru: leaves a 2-second burning trail behind Magma
+                Hazards.Add(new HazardZone
+                {
+                    Element = ElementType.Fire,
+                    Bounds = new RectF(hero.Position.X - 10f, hero.Position.Y + hero.Body.Size.Y - 8f, 34f, 8f),
+                    DamagePerSecond = 14f,
+                    RemainingSeconds = 2.0f,
+                    IsPlayerOwned = true
+                });
+                PendingVfx.Add(new VfxEvent(VfxKind.ReactionBurst, hero.Center, hero.Center, new Color(255, 118, 42), 20f));
+            }
             else
             {
                 PendingVfx.Add(new VfxEvent(VfxKind.WaterWave, hero.Center, hero.Center, new Color(70, 210, 255), 16f));
@@ -197,6 +216,10 @@ public sealed class GameSession
         else if (hero.HeroId == HeroId.Volt)
         {
             HandleVoltCombat(hero, state, dt, applyDrainElementTick);
+        }
+        else if (hero.HeroId == HeroId.Magma)
+        {
+            HandleMagmaCombat(hero, state);
         }
         else
         {
@@ -214,6 +237,145 @@ public sealed class GameSession
         if (state.AssistRightPressed && hero.TryTriggerAssist(isLeft: false, out HeroId rightAssist))
         {
             TriggerAssist(hero, rightAssist);
+        }
+    }
+
+    private void HandleMagmaCombat(HeroEntity hero, PlayerInputState state)
+    {
+        float dir = hero.FacingRight ? 1f : -1f;
+
+        // 1. Ognista Iskra (fast molten fireball; leaves scorching ash when Overheated)
+        if (state.PrimaryAttackPressed && hero.TryPrimaryAttack())
+        {
+            hero.AddThermalPressure(14f);
+            float dmg = 22f * hero.DamageMultiplier;
+            Projectiles.Add(new Projectile
+            {
+                IsPlayerOwned = true,
+                Element = ElementType.Fire,
+                Mod = hero.ActiveMod.Kind,
+                Position = hero.Center + new Vector2(dir * 12f, -2f),
+                Velocity = new Vector2(dir * 310f, 0f),
+                Radius = 7f,
+                Damage = dmg,
+                Lifetime = 1.25f,
+                Piercing = false,
+                CutsTethers = false
+            });
+
+            if (hero.IsOverheated)
+            {
+                Hazards.Add(new HazardZone
+                {
+                    Element = ElementType.Fire,
+                    Bounds = new RectF(hero.Position.X + dir * 18f, hero.Position.Y + hero.Body.Size.Y - 8f, 28f, 8f),
+                    DamagePerSecond = 15f,
+                    RemainingSeconds = 1.8f,
+                    IsPlayerOwned = true
+                });
+            }
+
+            PendingVfx.Add(new VfxEvent(
+                VfxKind.HitSpark,
+                hero.Center + new Vector2(dir * 14f, 0f),
+                hero.Center + new Vector2(dir * 28f, 0f),
+                new Color(255, 112, 36),
+                hero.IsOverheated ? 16f : 12f));
+        }
+
+        // 2. Wybuch Magmy (ground slam eruption + anti-air launcher + burning zone)
+        if (state.Special1Pressed && hero.TrySpecial1(20f))
+        {
+            hero.AddThermalPressure(22f);
+            float mult = hero.DamageMultiplier;
+            Vector2 slamPos = hero.Center + new Vector2(dir * 28f, 2f);
+            PendingVfx.Add(new VfxEvent(VfxKind.ReactionBurst, slamPos, slamPos, new Color(255, 96, 32), 44f, "MAGMA!"));
+            PendingCameraShake = MathF.Max(PendingCameraShake, 5f);
+
+            Hazards.Add(new HazardZone
+            {
+                Element = ElementType.Fire,
+                Bounds = new RectF(slamPos.X - 24f, hero.Position.Y + hero.Body.Size.Y - 8f, 48f, 8f),
+                DamagePerSecond = 16f * mult,
+                RemainingSeconds = 2.5f,
+                IsPlayerOwned = true
+            });
+
+            foreach (OmnikEntity omnik in Omniks)
+            {
+                if (!omnik.IsAlive || Vector2.Distance(omnik.Center, slamPos) > 48f)
+                    continue;
+
+                omnik.Body.Velocity = new Vector2(dir * 90f, -240f);
+                ApplyElementalHitToOmnik(omnik, 32f * mult, ElementType.Fire, hero);
+            }
+
+            if (Boss is { IsAlive: true } boss && Vector2.Distance(boss.Center, slamPos) <= 52f)
+            {
+                ApplyElementalHitToBoss(boss, 30f * mult, ElementType.Fire, hero);
+            }
+        }
+
+        // 3. Plonaca Tarcza / Aura Zaru (destroys projectiles + close fire ring)
+        if (state.Special2Pressed && hero.TrySpecial2(22f))
+        {
+            hero.AddThermalPressure(18f);
+            float mult = hero.DamageMultiplier;
+            PendingVfx.Add(new VfxEvent(VfxKind.WaterRing, hero.Center, hero.Center, new Color(255, 132, 42), 38f));
+
+            foreach (Projectile proj in Projectiles)
+            {
+                if (!proj.IsPlayerOwned && proj.IsAlive && Vector2.Distance(proj.Position, hero.Center) <= 40f)
+                {
+                    proj.Lifetime = 0f;
+                    PendingVfx.Add(new VfxEvent(VfxKind.HitSpark, proj.Position, proj.Position, Color.Orange, 10f));
+                }
+            }
+
+            foreach (OmnikEntity omnik in Omniks)
+            {
+                if (omnik.IsAlive && Vector2.Distance(omnik.Center, hero.Center) <= 42f)
+                {
+                    float pushDir = omnik.Center.X >= hero.Center.X ? 1f : -1f;
+                    omnik.Body.Velocity = new Vector2(pushDir * 150f, -95f);
+                    ApplyElementalHitToOmnik(omnik, 18f * mult, ElementType.Fire, hero);
+                }
+            }
+        }
+
+        // 4. Ultimate — Inferno (3 erupting magma geysers across the arena)
+        if (state.UltimatePressed && hero.TryStartUltimate())
+        {
+            hero.AddThermalPressure(100f);
+            float mult = hero.DamageMultiplier;
+            PendingCameraShake = MathF.Max(PendingCameraShake, 10f);
+            for (int k = 1; k <= 3; k++)
+            {
+                Vector2 geyserPos = hero.Center + new Vector2(dir * (k * 48f), 0f);
+                PendingVfx.Add(new VfxEvent(VfxKind.ReactionBurst, geyserPos, geyserPos, new Color(255, 84, 24), 56f, k == 2 ? "INFERNO!" : null));
+                Hazards.Add(new HazardZone
+                {
+                    Element = ElementType.Fire,
+                    Bounds = new RectF(geyserPos.X - 20f, hero.Position.Y + hero.Body.Size.Y - 8f, 40f, 8f),
+                    DamagePerSecond = 20f * mult,
+                    RemainingSeconds = 3.5f,
+                    IsPlayerOwned = true
+                });
+            }
+
+            foreach (OmnikEntity omnik in Omniks)
+            {
+                if (omnik.IsAlive && Vector2.Distance(omnik.Center, hero.Center) <= 185f)
+                {
+                    omnik.Body.Velocity = new Vector2(dir * 110f, -230f);
+                    ApplyElementalHitToOmnik(omnik, 52f * mult, ElementType.Fire, hero);
+                }
+            }
+
+            if (Boss is { IsAlive: true } boss && Vector2.Distance(boss.Center, hero.Center) <= 195f)
+            {
+                ApplyElementalHitToBoss(boss, 48f * mult, ElementType.Fire, hero);
+            }
         }
     }
 
@@ -630,6 +792,7 @@ public sealed class GameSession
                 break;
 
             case HeroId.Fia:
+            case HeroId.Magma:
                 Vector2 slamPos = summoner.Center + new Vector2(dir * 36f, 0f);
                 PendingVfx.Add(new VfxEvent(VfxKind.ReactionBurst, slamPos, slamPos, Color.OrangeRed, 52f, "MAGMA!"));
                 foreach (OmnikEntity omnik in Omniks)

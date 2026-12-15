@@ -52,5 +52,32 @@
         "action": "4-frame sweeping horizontal blade/water-disc slash attack facing right"
       }
     }
+  },
+  "magma": {
+    "reference_image": "raw_assets/refs/magma_ref.png",
+    "size": "64x64",
+    "description": "athletic woman with long wavy dark hair, tattered ember-lined dark cloak, tactical harness, glowing molten orange fire canisters at waist, Attack on Titan pixel art style",
+    "animations": {
+      "idle": {
+        "frames": 2,
+        "aspect": "2:1",
+        "action": "2-frame subtle breathing combat idle stance facing right"
+      },
+      "run": {
+        "frames": 4,
+        "aspect": "4:1",
+        "action": "4-frame dynamic running cycle facing right"
+      },
+      "jump": {
+        "frames": 2,
+        "aspect": "2:1",
+        "action": "2-frame jump takeoff and mid-air fall pose facing right"
+      },
+      "attack": {
+        "frames": 4,
+        "aspect": "4:1",
+        "action": "4-frame forward fire palm blast attack facing right"
+      }
+    }
   }
 }

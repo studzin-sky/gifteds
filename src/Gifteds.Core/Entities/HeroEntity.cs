@@ -36,6 +36,20 @@ public sealed class HeroEntity
     private float _special1Cooldown;
     private float _special2Cooldown;
     private float _mpRegenDelay;
+    private float _thermalDecayDelay;
+
+    public float ThermalPressure { get; private set; }
+    public bool IsOverheated => HeroId == HeroId.Magma && ThermalPressure >= 80f;
+    public float DamageMultiplier => HeroId == HeroId.Magma ? 1f + (ThermalPressure / 100f) * 0.40f : 1f;
+    public float MoveSpeedMultiplier => HeroId == HeroId.Magma ? 1f + (ThermalPressure / 100f) * 0.20f : 1f;
+
+    public void AddThermalPressure(float amount)
+    {
+        if (HeroId != HeroId.Magma || amount <= 0f)
+            return;
+        ThermalPressure = Math.Clamp(ThermalPressure + amount, 0f, 100f);
+        _thermalDecayDelay = 2.5f;
+    }
 
     public HeroEntity(int playerIndex, HeroId heroId, Vector2 spawnPosition)
     {
@@ -45,6 +59,7 @@ public sealed class HeroEntity
         {
             HeroId.Kael => ("Kael", ElementType.Water, 120f, 100f),
             HeroId.Volt => ("Volt", ElementType.Electricity, 110f, 120f),
+            HeroId.Magma => ("Magma", ElementType.Fire, 105f, 100f),
             HeroId.Fia => ("Fia", ElementType.Fire, 100f, 100f),
             HeroId.Erda => ("Erda", ElementType.Earth, 150f, 90f),
             HeroId.Vind => ("Vind", ElementType.Air, 130f, 100f),
@@ -63,8 +78,8 @@ public sealed class HeroEntity
             GravityScale = 1f
         };
 
-        LeftAssistHero = heroId == HeroId.Kael ? HeroId.Fia : HeroId.Kael;
-        RightAssistHero = heroId == HeroId.Volt ? HeroId.Erda : HeroId.Vind;
+        LeftAssistHero = heroId == HeroId.Kael ? HeroId.Magma : HeroId.Kael;
+        RightAssistHero = heroId == HeroId.Volt ? HeroId.Erda : HeroId.Volt;
     }
 
     public int PlayerIndex { get; }
@@ -130,6 +145,18 @@ public sealed class HeroEntity
         {
             RestoreMp(4.5f * dt);
         }
+
+        if (HeroId == HeroId.Magma && ThermalPressure > 0f)
+        {
+            if (_thermalDecayDelay > 0f)
+            {
+                _thermalDecayDelay = MathF.Max(0f, _thermalDecayDelay - dt);
+            }
+            else
+            {
+                ThermalPressure = MathF.Max(0f, ThermalPressure - 16f * dt);
+            }
+        }
     }
 
     public void StepMovement(PlayerInputState input, TileMap map, float dt)
@@ -179,7 +206,12 @@ public sealed class HeroEntity
         else
         {
             Body.GravityScale = IsChargingEmp ? 0.35f : 1f;
-            float moveSpeed = HeroId == HeroId.Volt ? 148f : 155f;
+            float moveSpeed = (HeroId switch
+            {
+                HeroId.Magma => 164f,
+                HeroId.Volt => 148f,
+                _ => 155f
+            }) * MoveSpeedMultiplier;
             if (IsDraining || IsChargingEmp)
             {
                 moveSpeed *= 0.65f;
@@ -280,7 +312,12 @@ public sealed class HeroEntity
             return false;
         }
 
-        _primaryCooldown = HeroId == HeroId.Kael ? 0.28f : 0.15f;
+        _primaryCooldown = HeroId switch
+        {
+            HeroId.Kael => 0.28f,
+            HeroId.Magma => 0.24f,
+            _ => 0.15f
+        };
         AttackAnimTimer = 0.20f;
         return true;
     }
@@ -316,7 +353,7 @@ public sealed class HeroEntity
 
         _special2Cooldown = HeroId == HeroId.Volt ? 1.10f : 2.10f;
         AttackAnimTimer = 0.30f;
-        if (HeroId == HeroId.Kael)
+        if (HeroId is HeroId.Kael or HeroId.Magma)
         {
             WhirlpoolTimer = 0.55f;
         }
@@ -390,9 +427,10 @@ public sealed class HeroEntity
             return false;
         }
 
-        Hp = MathF.Max(0f, Hp - amount);
+        float effectiveDamage = IsOverheated ? amount * 1.25f : amount;
+        Hp = MathF.Max(0f, Hp - effectiveDamage);
         InvulnerableTimer = 0.55f;
-        AddUltimateCharge(amount * 0.6f);
+        AddUltimateCharge(effectiveDamage * 0.6f);
 
         if (Hp <= 0f)
         {

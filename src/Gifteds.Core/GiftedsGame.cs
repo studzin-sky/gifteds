@@ -22,6 +22,7 @@ public sealed class GiftedsGame : Game
 {
     private const int MainMenuItemCount = 3; // START GAME, PRACTICE, SETTINGS
     private const int PauseMenuItemCount = 2; // RESUME, MAIN MENU
+    private static readonly HeroId[] PlayableRoster = [HeroId.Kael, HeroId.Magma, HeroId.Volt];
 
     private readonly GraphicsDeviceManager _graphics;
     private readonly List<Vector2> _heroPositions = new(4);
@@ -39,6 +40,7 @@ public sealed class GiftedsGame : Game
     private float _accumulator;
     private GameScreen _screen = GameScreen.MainMenu;
     private int _menuIndex;
+    private int _heroIndex;
     private int _pauseIndex;
 
     public GiftedsGame()
@@ -79,10 +81,11 @@ public sealed class GiftedsGame : Game
 
     private void StartRun(bool isPractice)
     {
+        HeroId selectedHero = PlayableRoster[_heroIndex];
         if (isPractice)
         {
             _map = TileMap.CreatePracticeArena();
-            _session = new GameSession(_map, initialPlayerCount: 1, isPractice: true);
+            _session = new GameSession(_map, initialPlayerCount: 1, isPractice: true, primaryHero: selectedHero);
         }
         else
         {
@@ -91,9 +94,9 @@ public sealed class GiftedsGame : Game
                 ? LdtkLoader.LoadFromFile(mapPath)
                 : TileMap.CreateFallbackArena();
 
-            // Start with 1 player (Kael) by default; additional players join when extra pads or F2 P2 are active
+            // Start with 1 player (selected hero) by default; additional players join when extra pads or F2 P2 are active
             int initialPlayers = Math.Max(1, _input.ActivePlayerCount);
-            _session = new GameSession(_map, initialPlayerCount: initialPlayers, isPractice: false);
+            _session = new GameSession(_map, initialPlayerCount: initialPlayers, isPractice: false, primaryHero: selectedHero);
         }
 
         Vector2 initialFocus = _session.Heroes.Count > 0
@@ -128,6 +131,14 @@ public sealed class GiftedsGame : Game
             || IsPadPressed(gp, Buttons.DPadDown)
             || (gp.ThumbSticks.Left.Y < -0.5f && _prevMenuGamePad.ThumbSticks.Left.Y >= -0.5f);
 
+        bool leftPressed = IsKeyPressed(kb, Keys.A) || IsKeyPressed(kb, Keys.Left)
+            || IsPadPressed(gp, Buttons.DPadLeft)
+            || (gp.ThumbSticks.Left.X < -0.5f && _prevMenuGamePad.ThumbSticks.Left.X >= -0.5f);
+
+        bool rightPressed = IsKeyPressed(kb, Keys.D) || IsKeyPressed(kb, Keys.Right)
+            || IsPadPressed(gp, Buttons.DPadRight)
+            || (gp.ThumbSticks.Left.X > 0.5f && _prevMenuGamePad.ThumbSticks.Left.X <= 0.5f);
+
         bool confirmPressed = IsKeyPressed(kb, Keys.Enter) || IsKeyPressed(kb, Keys.Space) || IsKeyPressed(kb, Keys.J)
             || IsPadPressed(gp, Buttons.A) || IsPadPressed(gp, Buttons.Start);
 
@@ -145,6 +156,14 @@ public sealed class GiftedsGame : Game
                 else if (downPressed)
                 {
                     _menuIndex = (_menuIndex + 1) % MainMenuItemCount;
+                }
+                else if (leftPressed)
+                {
+                    _heroIndex = (_heroIndex - 1 + PlayableRoster.Length) % PlayableRoster.Length;
+                }
+                else if (rightPressed)
+                {
+                    _heroIndex = (_heroIndex + 1) % PlayableRoster.Length;
                 }
                 else if (confirmPressed)
                 {
@@ -271,11 +290,11 @@ public sealed class GiftedsGame : Game
         switch (_screen)
         {
             case GameScreen.MainMenu:
-                _renderer.DrawMainMenu(_spriteBatch, _menuIndex, showSettings: false);
+                _renderer.DrawMainMenu(_spriteBatch, _menuIndex, showSettings: false, selectedHero: PlayableRoster[_heroIndex]);
                 break;
 
             case GameScreen.Settings:
-                _renderer.DrawMainMenu(_spriteBatch, _menuIndex, showSettings: true);
+                _renderer.DrawMainMenu(_spriteBatch, _menuIndex, showSettings: true, selectedHero: PlayableRoster[_heroIndex]);
                 break;
 
             case GameScreen.Playing:
