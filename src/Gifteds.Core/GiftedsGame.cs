@@ -6,11 +6,23 @@ using Gifteds.Core.Rendering;
 using Gifteds.Core.World;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 
 namespace Gifteds.Core;
 
+public enum GameScreen
+{
+    MainMenu,
+    Settings,
+    Playing,
+    Paused
+}
+
 public sealed class GiftedsGame : Game
 {
+    private const int MainMenuItemCount = 3; // START GAME, PRACTICE, SETTINGS
+    private const int PauseMenuItemCount = 2; // RESUME, MAIN MENU
+
     private readonly GraphicsDeviceManager _graphics;
     private readonly List<Vector2> _heroPositions = new(4);
 
@@ -18,12 +30,16 @@ public sealed class GiftedsGame : Game
     private RenderTarget2D _virtualTarget = null!;
     private MonoGameInputProvider _input = null!;
     private TileMap _map = null!;
-    private GameSession _session = null!;
+    private GameSession? _session;
     private CoopCamera _camera = null!;
     private GameRenderer _renderer = null!;
 
+    private KeyboardState _prevMenuKeyboard;
+    private GamePadState _prevMenuGamePad;
     private float _accumulator;
-    private bool _isPaused;
+    private GameScreen _screen = GameScreen.MainMenu;
+    private int _menuIndex;
+    private int _pauseIndex;
 
     public GiftedsGame()
     {
@@ -36,7 +52,7 @@ public sealed class GiftedsGame : Game
         Content.RootDirectory = "Content";
         IsMouseVisible = true;
         Window.AllowUserResizing = true;
-        Window.Title = "GIFTEDS - Valparaiso Vertical Slice";
+        Window.Title = "GIFTEDS - Nordic-Industrial Roguelike";
     }
 
     protected override void Initialize()
@@ -44,26 +60,11 @@ public sealed class GiftedsGame : Game
         base.Initialize();
 
         _input = new MonoGameInputProvider();
-
-        string mapPath = Path.Combine(AppContext.BaseDirectory, "Content", "Maps", "valparaiso_arena.ldtk");
-        _map = File.Exists(mapPath)
-            ? LdtkLoader.LoadFromFile(mapPath)
-            : TileMap.CreateFallbackArena();
-
-        int initialPlayers = Math.Max(2, _input.ActivePlayerCount);
-        _session = new GameSession(_map, initialPlayers);
         _camera = new CoopCamera();
-
-        Vector2 initialFocus = _session.Heroes.Count > 0
-            ? _session.Heroes[0].Center
-            : new Vector2(_map.WorldWidth * 0.5f, _map.WorldHeight * 0.5f);
-
-        _camera.SnapTo(
-            initialFocus,
-            _map.WorldWidth,
-            _map.WorldHeight,
-            GameConstants.VirtualWidth,
-            GameConstants.VirtualHeight);
+        _prevMenuKeyboard = Keyboard.GetState();
+        _prevMenuGamePad = GamePad.GetState(PlayerIndex.One);
+        _screen = GameScreen.MainMenu;
+        _menuIndex = 0;
     }
 
     protected override void LoadContent()
@@ -76,32 +77,159 @@ public sealed class GiftedsGame : Game
         _renderer = new GameRenderer(GraphicsDevice);
     }
 
+    private void StartRun(bool isPractice)
+    {
+        if (isPractice)
+        {
+            _map = TileMap.CreatePracticeArena();
+            _session = new GameSession(_map, initialPlayerCount: 1, isPractice: true);
+        }
+        else
+        {
+            string mapPath = Path.Combine(AppContext.BaseDirectory, "Content", "Maps", "valparaiso_arena.ldtk");
+            _map = File.Exists(mapPath)
+                ? LdtkLoader.LoadFromFile(mapPath)
+                : TileMap.CreateFallbackArena();
+
+            // Start with 1 player (Kael) by default; additional players join when extra pads or F2 P2 are active
+            int initialPlayers = Math.Max(1, _input.ActivePlayerCount);
+            _session = new GameSession(_map, initialPlayerCount: initialPlayers, isPractice: false);
+        }
+
+        Vector2 initialFocus = _session.Heroes.Count > 0
+            ? _session.Heroes[0].Center
+            : new Vector2(_map.WorldWidth * 0.5f, _map.WorldHeight * 0.5f);
+
+        _camera.SnapTo(
+            initialFocus,
+            _map.WorldWidth,
+            _map.WorldHeight,
+            GameConstants.VirtualWidth,
+            GameConstants.VirtualHeight);
+
+        _accumulator = 0f;
+        _pauseIndex = 0;
+        _screen = GameScreen.Playing;
+    }
+
     protected override void Update(GameTime gameTime)
     {
+        float frameDt = MathF.Min((float)gameTime.ElapsedGameTime.TotalSeconds, 0.1f);
         _input.Update();
 
-        if (_input.GetState(0).PausePressed)
+        KeyboardState kb = Keyboard.GetState();
+        GamePadState gp = GamePad.GetState(PlayerIndex.One);
+
+        bool upPressed = IsKeyPressed(kb, Keys.W) || IsKeyPressed(kb, Keys.Up)
+            || IsPadPressed(gp, Buttons.DPadUp)
+            || (gp.ThumbSticks.Left.Y > 0.5f && _prevMenuGamePad.ThumbSticks.Left.Y <= 0.5f);
+
+        bool downPressed = IsKeyPressed(kb, Keys.S) || IsKeyPressed(kb, Keys.Down)
+            || IsPadPressed(gp, Buttons.DPadDown)
+            || (gp.ThumbSticks.Left.Y < -0.5f && _prevMenuGamePad.ThumbSticks.Left.Y >= -0.5f);
+
+        bool confirmPressed = IsKeyPressed(kb, Keys.Enter) || IsKeyPressed(kb, Keys.Space) || IsKeyPressed(kb, Keys.J)
+            || IsPadPressed(gp, Buttons.A) || IsPadPressed(gp, Buttons.Start);
+
+        bool backPressed = IsKeyPressed(kb, Keys.Escape) || IsKeyPressed(kb, Keys.Back)
+            || IsPadPressed(gp, Buttons.B);
+
+        switch (_screen)
         {
-            _isPaused = !_isPaused;
+            case GameScreen.MainMenu:
+                _renderer.UpdateMenu(frameDt);
+                if (upPressed)
+                {
+                    _menuIndex = (_menuIndex - 1 + MainMenuItemCount) % MainMenuItemCount;
+                }
+                else if (downPressed)
+                {
+                    _menuIndex = (_menuIndex + 1) % MainMenuItemCount;
+                }
+                else if (confirmPressed)
+                {
+                    switch (_menuIndex)
+                    {
+                        case 0:
+                            StartRun(isPractice: false);
+                            break;
+                        case 1:
+                            StartRun(isPractice: true);
+                            break;
+                        case 2:
+                            _screen = GameScreen.Settings;
+                            break;
+                    }
+                }
+                break;
+
+            case GameScreen.Settings:
+                _renderer.UpdateMenu(frameDt);
+                if (backPressed || confirmPressed)
+                {
+                    _screen = GameScreen.MainMenu;
+                }
+                break;
+
+            case GameScreen.Playing:
+                if (_input.GetState(0).PausePressed)
+                {
+                    _pauseIndex = 0;
+                    _screen = GameScreen.Paused;
+                }
+                else
+                {
+                    _accumulator += frameDt;
+                    while (_accumulator >= GameConstants.FixedDeltaTime)
+                    {
+                        StepSimulation(GameConstants.FixedDeltaTime);
+                        _accumulator -= GameConstants.FixedDeltaTime;
+                    }
+                }
+                break;
+
+            case GameScreen.Paused:
+                if (upPressed || downPressed)
+                {
+                    _pauseIndex = (_pauseIndex + 1) % PauseMenuItemCount;
+                }
+                else if (backPressed)
+                {
+                    _screen = GameScreen.Playing;
+                }
+                else if (confirmPressed)
+                {
+                    if (_pauseIndex == 0)
+                    {
+                        _screen = GameScreen.Playing;
+                    }
+                    else
+                    {
+                        _screen = GameScreen.MainMenu;
+                        _session = null;
+                    }
+                }
+                break;
         }
 
-        if (!_isPaused)
-        {
-            float frameDt = MathF.Min((float)gameTime.ElapsedGameTime.TotalSeconds, 0.1f);
-            _accumulator += frameDt;
-
-            while (_accumulator >= GameConstants.FixedDeltaTime)
-            {
-                StepSimulation(GameConstants.FixedDeltaTime);
-                _accumulator -= GameConstants.FixedDeltaTime;
-            }
-        }
-
+        _prevMenuKeyboard = kb;
+        _prevMenuGamePad = gp;
         base.Update(gameTime);
     }
 
+    private bool IsKeyPressed(KeyboardState current, Keys key) =>
+        current.IsKeyDown(key) && !_prevMenuKeyboard.IsKeyDown(key);
+
+    private bool IsPadPressed(GamePadState current, Buttons button) =>
+        current.IsConnected && current.IsButtonDown(button) && !_prevMenuGamePad.IsButtonDown(button);
+
     private void StepSimulation(float dt)
     {
+        if (_session is null)
+        {
+            return;
+        }
+
         _session.Update(_input, dt);
 
         float shake = _session.ConsumeCameraShake();
@@ -139,7 +267,32 @@ public sealed class GiftedsGame : Game
     {
         GraphicsDevice.SetRenderTarget(_virtualTarget);
         GraphicsDevice.Clear(Color.Black);
-        _renderer.Draw(_spriteBatch, _session, _camera);
+
+        switch (_screen)
+        {
+            case GameScreen.MainMenu:
+                _renderer.DrawMainMenu(_spriteBatch, _menuIndex, showSettings: false);
+                break;
+
+            case GameScreen.Settings:
+                _renderer.DrawMainMenu(_spriteBatch, _menuIndex, showSettings: true);
+                break;
+
+            case GameScreen.Playing:
+                if (_session is not null)
+                {
+                    _renderer.Draw(_spriteBatch, _session, _camera);
+                }
+                break;
+
+            case GameScreen.Paused:
+                if (_session is not null)
+                {
+                    _renderer.Draw(_spriteBatch, _session, _camera);
+                    _renderer.DrawPauseOverlay(_spriteBatch, _pauseIndex);
+                }
+                break;
+        }
 
         GraphicsDevice.SetRenderTarget(null);
         GraphicsDevice.Clear(Color.Black);

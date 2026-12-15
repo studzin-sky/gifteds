@@ -1,0 +1,24 @@
+{
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "frameCount": 2,
+  "align": "bottom-center",
+  "frames": [
+    {
+      "name": "kael_jump_0",
+      "index": 0,
+      "x": 0,
+      "y": 0,
+      "width": 64,
+      "height": 64
+    },
+    {
+      "name": "kael_jump_1",
+      "index": 1,
+      "x": 64,
+      "y": 0,
+      "width": 64,
+      "height": 64
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "volt": {
+    "reference_image": "raw_assets/refs/volt_ref.png",
+    "size": "64x64",
+    "description": "slim brunette woman with ponytail, mining headlamp goggles, red scarf, dark trench coat with orange reflective stripes, glowing blue battery canisters at waist, Attack on Titan tactical pixel art style",
+    "animations": {
+      "idle": {
+        "frames": 2,
+        "aspect": "2:1",
+        "action": "2-frame subtle breathing combat idle stance facing right"
+      },
+      "run": {
+        "frames": 4,
+        "aspect": "4:1",
+        "action": "4-frame dynamic running cycle facing right"
+      },
+      "jump": {
+        "frames": 2,
+        "aspect": "2:1",
+        "action": "2-frame jump takeoff and mid-air fall pose facing right"
+      },
+      "drain": {
+        "frames": 2,
+        "aspect": "2:1",
+        "action": "2-frame channeling stance with left arm outstretched draining energy facing right"
+      }
+    }
+  },
+  "kael": {
+    "reference_image": "raw_assets/refs/kael_ref.png",
+    "size": "64x64",
+    "description": "athletic Chilean sea rescuer man with short dark hair, dark tactical Attack on Titan style cloak with cyan glowing glyphs and water capacitor canisters at waist, dark boots, crisp pixel art",
+    "animations": {
+      "idle": {
+        "frames": 2,
+        "aspect": "2:1",
+        "action": "2-frame subtle breathing combat idle stance facing right"
+      },
+      "run": {
+        "frames": 4,
+        "aspect": "4:1",
+        "action": "4-frame dynamic running cycle facing right"
+      },
+      "jump": {
+        "frames": 2,
+        "aspect": "2:1",
+        "action": "2-frame jump takeoff and mid-air fall pose facing right"
+      },
+      "attack": {
+        "frames": 4,
+        "aspect": "4:1",
+        "action": "4-frame sweeping horizontal blade/water-disc slash attack facing right"
+      }
+    }
+  }
+}

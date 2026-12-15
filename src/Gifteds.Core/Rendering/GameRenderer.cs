@@ -14,7 +14,10 @@ namespace Gifteds.Core.Rendering;
 /// </summary>
 public sealed class GameRenderer : IDisposable
 {
+    private readonly record struct SpriteStrip(Texture2D Texture, int FrameWidth, int FrameHeight, int FrameCount);
+
     private readonly Texture2D _pixel;
+    private readonly Dictionary<string, SpriteStrip> _sprites = new(StringComparer.OrdinalIgnoreCase);
     private float _animTime;
     private bool _disposed;
 
@@ -24,9 +27,287 @@ public sealed class GameRenderer : IDisposable
         _pixel = new Texture2D(graphicsDevice, 1, 1);
         _pixel.SetData([Color.White]);
         Particles = new ParticleSystem();
+        LoadSpriteStrips(graphicsDevice);
+    }
+
+    private void LoadSpriteStrips(GraphicsDevice graphicsDevice)
+    {
+        string spritesDir = Path.Combine(AppContext.BaseDirectory, "Content", "Sprites");
+        if (!Directory.Exists(spritesDir))
+            return;
+
+        foreach (string pngPath in Directory.EnumerateFiles(spritesDir, "*.png"))
+        {
+            try
+            {
+                using FileStream stream = File.OpenRead(pngPath);
+                Texture2D tex = Texture2D.FromStream(graphicsDevice, stream);
+                int frameH = tex.Height;
+                int frameW = frameH > 0 && tex.Width >= frameH && tex.Width % frameH == 0
+                    ? frameH
+                    : tex.Width;
+                int frameCount = Math.Max(1, tex.Width / Math.Max(1, frameW));
+                string key = Path.GetFileNameWithoutExtension(pngPath);
+                _sprites[key] = new SpriteStrip(tex, frameW, frameH, frameCount);
+            }
+            catch
+            {
+                // Ignore corrupt or unsupported files; procedural silhouette fallback remains active.
+            }
+        }
+    }
+
+    private bool TryDrawHeroSprite(SpriteBatch sb, HeroEntity hero, Rectangle bounds, float flash)
+    {
+        string heroKey = hero.HeroId.ToString().ToLowerInvariant();
+        bool isMoving = MathF.Abs(hero.Body.Velocity.X) > 10f;
+        bool isAirborne = !hero.Body.IsGrounded;
+        bool isAttacking = hero.ActionState is HeroActionState.Attack
+            or HeroActionState.Special1
+            or HeroActionState.Special2
+            or HeroActionState.Ultimate;
+
+        string preferredAnim = hero.IsDraining
+            ? "drain"
+            : isAttacking
+                ? "attack"
+                : isAirborne
+                    ? "jump"
+                    : isMoving
+                        ? "run"
+                        : "idle";
+
+        SpriteStrip strip;
+        bool isRunFallback = false;
+        if (!_sprites.TryGetValue($"{heroKey}_{preferredAnim}", out strip))
+        {
+            if (!_sprites.TryGetValue($"{heroKey}_idle", out strip))
+            {
+                if (!_sprites.TryGetValue($"{heroKey}_run", out strip))
+                    return false;
+                isRunFallback = true;
+            }
+        }
+
+        int frameIndex;
+        if (isRunFallback && !isMoving && !isAirborne)
+        {
+            frameIndex = 0;
+        }
+        else if (preferredAnim == "jump" && strip.FrameCount >= 2)
+        {
+            frameIndex = hero.Body.Velocity.Y < 0f ? 0 : 1;
+        }
+        else
+        {
+            float fps = preferredAnim switch
+            {
+                "attack" => 14f,
+                "run" => 10f,
+                "idle" => 3.5f,
+                _ => 6f
+            };
+            frameIndex = (int)(_animTime * fps) % strip.FrameCount;
+        }
+
+        var src = new Rectangle(frameIndex * strip.FrameWidth, 0, strip.FrameWidth, strip.FrameHeight);
+        // Scale 64x64 pixel-art frame to 36x36 in 480x270 virtual space, anchored bottom-center to feet
+        const int drawSize = 36;
+        var dest = new Rectangle(
+            bounds.Center.X - drawSize / 2,
+            bounds.Bottom - drawSize + 1,
+            drawSize,
+            drawSize);
+
+        SpriteEffects fx = hero.FacingRight ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
+        sb.Draw(strip.Texture, dest, src, Color.White * flash, 0f, Vector2.Zero, fx, 0f);
+        return true;
     }
 
     public ParticleSystem Particles { get; }
+
+    public void UpdateMenu(float dt)
+    {
+        _animTime += dt;
+    }
+
+    public void DrawMainMenu(SpriteBatch spriteBatch, int selectedIndex, bool showSettings)
+    {
+        const int w = GameConstants.VirtualWidth;
+        const int h = GameConstants.VirtualHeight;
+
+        spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
+
+        // 1. Svalbard bunker background
+        if (_sprites.TryGetValue("menu_bg", out SpriteStrip bg))
+        {
+            spriteBatch.Draw(bg.Texture, new Rectangle(0, 0, w, h), Color.White);
+        }
+        else
+        {
+            spriteBatch.Draw(_pixel, new Rectangle(0, 0, w, h), new Color(14, 20, 32));
+        }
+
+        // 2. Animated Mimor hologram inside the glass cooling tube (tube center ~368, 114)
+        DrawMenuMimorTube(spriteBatch);
+
+        // 3. Left dark translucent panel
+        const int panelW = 192;
+        const int footerH = 16;
+        spriteBatch.Draw(_pixel, new Rectangle(0, 0, panelW, h - footerH), new Color(10, 14, 22, 180));
+        spriteBatch.Draw(_pixel, new Rectangle(panelW - 1, 0, 1, h - footerH), new Color(68, 112, 136, 90));
+
+        // 4. GIFTEDS banner graphic (from Content/Sprites/menu_logo.png)
+        int logoCenterX = panelW / 2;
+        if (_sprites.TryGetValue("menu_logo", out SpriteStrip logo))
+        {
+            int lw = logo.Texture.Width;
+            int lh = logo.Texture.Height;
+            spriteBatch.Draw(
+                logo.Texture,
+                new Rectangle(logoCenterX - lw / 2, 24, lw, lh),
+                Color.White);
+        }
+        else
+        {
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, "GIFTEDS", new Vector2(logoCenterX, 42), new Color(228, 242, 250), 3);
+        }
+
+        // 5. Menu buttons (START GAME, PRACTICE, SETTINGS) using menu_btn_selected / menu_btn_normal
+        string[] items = ["START GAME", "PRACTICE", "SETTINGS"];
+        int startY = 106;
+        int spacing = 44;
+        const int btnW = 164;
+        const int btnHSelected = 40;
+        const int btnHNormal = 36;
+
+        bool hasSelectedTex = _sprites.TryGetValue("menu_btn_selected", out SpriteStrip selectedBtn);
+        bool hasNormalTex = _sprites.TryGetValue("menu_btn_normal", out SpriteStrip normalBtn);
+
+        for (int i = 0; i < items.Length; i++)
+        {
+            int centerY = startY + i * spacing;
+            bool isSelected = i == selectedIndex && !showSettings;
+
+            if (isSelected && hasSelectedTex)
+            {
+                spriteBatch.Draw(
+                    selectedBtn.Texture,
+                    new Rectangle(logoCenterX - btnW / 2, centerY - btnHSelected / 2, btnW, btnHSelected),
+                    Color.White);
+            }
+            else if (!isSelected && hasNormalTex)
+            {
+                spriteBatch.Draw(
+                    normalBtn.Texture,
+                    new Rectangle(logoCenterX - btnW / 2, centerY - btnHNormal / 2, btnW, btnHNormal),
+                    Color.White);
+            }
+
+            Color textColor = isSelected ? new Color(110, 242, 255) : new Color(172, 188, 200);
+            int textY = centerY - PixelFont.LineHeight(2) / 2;
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, items[i], new Vector2(logoCenterX, textY + 1), new Color(8, 12, 18), 2);
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, items[i], new Vector2(logoCenterX, textY), textColor, 2);
+        }
+
+        // 6. Settings placeholder modal
+        if (showSettings)
+        {
+            spriteBatch.Draw(_pixel, new Rectangle(0, 0, w, h - footerH), new Color(6, 10, 16, 165));
+            int modalW = 244;
+            int modalH = 112;
+            int mx = (w - modalW) / 2;
+            int my = (h - footerH - modalH) / 2;
+            spriteBatch.Draw(_pixel, new Rectangle(mx, my, modalW, modalH), new Color(14, 22, 34, 242));
+            DrawBracketCorners(spriteBatch, mx, my, modalW, modalH, new Color(76, 224, 255));
+
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, "SETTINGS", new Vector2(w / 2, my + 12), new Color(76, 224, 255), 2);
+            spriteBatch.Draw(_pixel, new Rectangle(mx + 16, my + 30, modalW - 32, 1), new Color(64, 112, 136, 150));
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, "AUDIO / VIDEO / CONTROLS", new Vector2(w / 2, my + 44), new Color(195, 212, 224), 1);
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, "COMING SOON (PLACEHOLDER)", new Vector2(w / 2, my + 58), new Color(138, 162, 178), 1);
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, "PRESS [B] OR [ESC] TO RETURN", new Vector2(w / 2, my + 86), new Color(255, 198, 86), 1);
+        }
+
+        // 7. Bottom footer bar
+        int fy = h - footerH;
+        spriteBatch.Draw(_pixel, new Rectangle(0, fy, w, footerH), new Color(8, 12, 18, 224));
+        spriteBatch.Draw(_pixel, new Rectangle(0, fy, w, 1), new Color(72, 108, 128, 140));
+        PixelFont.DrawString(spriteBatch, _pixel, "[A] SELECT   [B] BACK", new Vector2(10, fy + 5), new Color(172, 192, 206), 1);
+        PixelFont.DrawStringRight(spriteBatch, _pixel, "V0.1", new Vector2(w - 10, fy + 5), new Color(148, 170, 186), 1);
+
+        spriteBatch.End();
+    }
+
+    private void DrawMenuMimorTube(SpriteBatch sb)
+    {
+        const int tubeCenterX = 368;
+        const int tubeCenterY = 112;
+
+        // Clean animated Mimor floating inside the glass tube (no bright overlay bars)
+        if (_sprites.TryGetValue("mimor_idle", out SpriteStrip mimor))
+        {
+            // Natural cadence: hold neutral longer, quick ear twitch, aloof half-blink, float down
+            int[] cadence = [0, 0, 0, 1, 0, 2, 2, 3];
+            int frameIdx = cadence[(int)(_animTime * 2.6f) % cadence.Length] % mimor.FrameCount;
+            float bobY = MathF.Sin(_animTime * 2.4f) * 2.2f;
+
+            const int drawSize = 54;
+            var src = new Rectangle(frameIdx * mimor.FrameWidth, 0, mimor.FrameWidth, mimor.FrameHeight);
+            var dest = new Rectangle(
+                tubeCenterX - drawSize / 2,
+                (int)MathF.Round(tubeCenterY - drawSize / 2 + bobY),
+                drawSize,
+                drawSize);
+
+            sb.Draw(mimor.Texture, dest, src, Color.White);
+        }
+    }
+
+    public void DrawPauseOverlay(SpriteBatch spriteBatch, int selectedIndex)
+    {
+        const int w = GameConstants.VirtualWidth;
+        const int h = GameConstants.VirtualHeight;
+
+        spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
+        spriteBatch.Draw(_pixel, new Rectangle(0, 0, w, h), new Color(8, 12, 20, 175));
+
+        int boxW = 160;
+        int boxH = 86;
+        int bx = (w - boxW) / 2;
+        int by = (h - boxH) / 2;
+        spriteBatch.Draw(_pixel, new Rectangle(bx, by, boxW, boxH), new Color(14, 22, 34, 242));
+        DrawBracketCorners(spriteBatch, bx, by, boxW, boxH, new Color(76, 224, 255));
+
+        PixelFont.DrawStringCentered(spriteBatch, _pixel, "PAUSED", new Vector2(w / 2, by + 10), new Color(220, 238, 248), 2);
+        string[] items = ["RESUME", "MAIN MENU"];
+        for (int i = 0; i < items.Length; i++)
+        {
+            int y = by + 38 + i * 20;
+            bool selected = i == selectedIndex;
+            string label = selected ? $"> {items[i]} <" : items[i];
+            Color color = selected ? new Color(76, 224, 255) : new Color(156, 174, 188);
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, label, new Vector2(w / 2, y), color, 1);
+        }
+
+        spriteBatch.End();
+    }
+
+    private void DrawBracketCorners(SpriteBatch sb, int x, int y, int w, int h, Color color)
+    {
+        const int len = 7;
+        // Top-left
+        sb.Draw(_pixel, new Rectangle(x, y, len, 1), color);
+        sb.Draw(_pixel, new Rectangle(x, y, 1, len), color);
+        // Top-right
+        sb.Draw(_pixel, new Rectangle(x + w - len, y, len, 1), color);
+        sb.Draw(_pixel, new Rectangle(x + w - 1, y, 1, len), color);
+        // Bottom-left
+        sb.Draw(_pixel, new Rectangle(x, y + h - 1, len, 1), color);
+        sb.Draw(_pixel, new Rectangle(x, y + h - len, 1, len), color);
+        // Bottom-right
+        sb.Draw(_pixel, new Rectangle(x + w - len, y + h - 1, len, 1), color);
+        sb.Draw(_pixel, new Rectangle(x + w - 1, y + h - len, 1, len), color);
+    }
 
     public void Update(GameSession session, CoopCamera camera, float dt)
     {
@@ -362,49 +643,53 @@ public sealed class GameRenderer : IDisposable
             float flash = hero.IsInvulnerable && ((int)(_animTime * 24f) % 2 == 0) ? 0.55f : 1f;
             int dir = hero.FacingRight ? 1 : -1;
 
-            // Stylized AoT-inspired silhouette
-            switch (hero.HeroId)
+            // Use processed PNG spritesheet if present in Content/Sprites/, else procedural silhouette
+            if (!TryDrawHeroSprite(sb, hero, b, flash))
             {
-                case HeroId.Kael:
-                    // Dark tactical cloak + cyan belt capacitors
-                    sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 7, b.Width - 2, b.Height - 10), new Color(24, 34, 58) * flash);
-                    sb.Draw(_pixel, new Rectangle(b.X + (dir > 0 ? 0 : 3), b.Y + 8, b.Width - 3, 12), new Color(36, 52, 84) * flash);
-                    // Head + dark hair
-                    sb.Draw(_pixel, new Rectangle(b.X + 3, b.Y + 1, 8, 7), new Color(230, 210, 195) * flash);
-                    sb.Draw(_pixel, new Rectangle(b.X + 2, b.Y, 10, 3), new Color(18, 22, 34) * flash);
-                    // Cyan belt capacitor & glyphs
-                    sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 16, b.Width - 2, 3), new Color(0, 245, 212) * flash);
-                    // Boots
-                    sb.Draw(_pixel, new Rectangle(b.X + 2, b.Bottom - 5, 4, 5), new Color(14, 18, 28) * flash);
-                    sb.Draw(_pixel, new Rectangle(b.Right - 6, b.Bottom - 5, 4, 5), new Color(14, 18, 28) * flash);
-                    break;
+                // Stylized AoT-inspired silhouette
+                switch (hero.HeroId)
+                {
+                    case HeroId.Kael:
+                        // Dark tactical cloak + cyan belt capacitors
+                        sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 7, b.Width - 2, b.Height - 10), new Color(24, 34, 58) * flash);
+                        sb.Draw(_pixel, new Rectangle(b.X + (dir > 0 ? 0 : 3), b.Y + 8, b.Width - 3, 12), new Color(36, 52, 84) * flash);
+                        // Head + dark hair
+                        sb.Draw(_pixel, new Rectangle(b.X + 3, b.Y + 1, 8, 7), new Color(230, 210, 195) * flash);
+                        sb.Draw(_pixel, new Rectangle(b.X + 2, b.Y, 10, 3), new Color(18, 22, 34) * flash);
+                        // Cyan belt capacitor & glyphs
+                        sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 16, b.Width - 2, 3), new Color(0, 245, 212) * flash);
+                        // Boots
+                        sb.Draw(_pixel, new Rectangle(b.X + 2, b.Bottom - 5, 4, 5), new Color(14, 18, 28) * flash);
+                        sb.Draw(_pixel, new Rectangle(b.Right - 6, b.Bottom - 5, 4, 5), new Color(14, 18, 28) * flash);
+                        break;
 
-                case HeroId.Volt:
-                    // Dark mining work coat + orange safety stripes + headlamp + boxy batteries
-                    sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 7, b.Width - 2, b.Height - 10), new Color(34, 36, 46) * flash);
-                    // Orange safety stripe across coat
-                    sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 11, b.Width - 2, 2), new Color(255, 123, 0) * flash);
-                    // Head + headlamp goggles
-                    sb.Draw(_pixel, new Rectangle(b.X + 3, b.Y + 1, 8, 7), new Color(235, 212, 196) * flash);
-                    sb.Draw(_pixel, new Rectangle(b.X + 2, b.Y, 10, 3), new Color(68, 48, 38) * flash);
-                    int lampX = dir > 0 ? b.Right - 4 : b.X;
-                    sb.Draw(_pixel, new Rectangle(lampX, b.Y + 2, 4, 3), new Color(255, 215, 90) * flash);
-                    // Boxy belt batteries
-                    sb.Draw(_pixel, new Rectangle(b.X, b.Y + 15, 4, 5), new Color(76, 201, 240) * flash);
-                    sb.Draw(_pixel, new Rectangle(b.Right - 4, b.Y + 15, 4, 5), new Color(76, 201, 240) * flash);
-                    // Boots
-                    sb.Draw(_pixel, new Rectangle(b.X + 2, b.Bottom - 5, 4, 5), new Color(18, 20, 26) * flash);
-                    sb.Draw(_pixel, new Rectangle(b.Right - 6, b.Bottom - 5, 4, 5), new Color(18, 20, 26) * flash);
-                    break;
+                    case HeroId.Volt:
+                        // Dark mining work coat + orange safety stripes + headlamp + boxy batteries
+                        sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 7, b.Width - 2, b.Height - 10), new Color(34, 36, 46) * flash);
+                        // Orange safety stripe across coat
+                        sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 11, b.Width - 2, 2), new Color(255, 123, 0) * flash);
+                        // Head + headlamp goggles
+                        sb.Draw(_pixel, new Rectangle(b.X + 3, b.Y + 1, 8, 7), new Color(235, 212, 196) * flash);
+                        sb.Draw(_pixel, new Rectangle(b.X + 2, b.Y, 10, 3), new Color(68, 48, 38) * flash);
+                        int lampX = dir > 0 ? b.Right - 4 : b.X;
+                        sb.Draw(_pixel, new Rectangle(lampX, b.Y + 2, 4, 3), new Color(255, 215, 90) * flash);
+                        // Boxy belt batteries
+                        sb.Draw(_pixel, new Rectangle(b.X, b.Y + 15, 4, 5), new Color(76, 201, 240) * flash);
+                        sb.Draw(_pixel, new Rectangle(b.Right - 4, b.Y + 15, 4, 5), new Color(76, 201, 240) * flash);
+                        // Boots
+                        sb.Draw(_pixel, new Rectangle(b.X + 2, b.Bottom - 5, 4, 5), new Color(18, 20, 26) * flash);
+                        sb.Draw(_pixel, new Rectangle(b.Right - 6, b.Bottom - 5, 4, 5), new Color(18, 20, 26) * flash);
+                        break;
 
-                default:
-                    Color accent = GetElementColor(hero.Element);
-                    sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 7, b.Width - 2, b.Height - 10), new Color(34, 38, 52) * flash);
-                    sb.Draw(_pixel, new Rectangle(b.X + 3, b.Y + 1, 8, 7), new Color(232, 210, 192) * flash);
-                    sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 15, b.Width - 2, 3), accent * flash);
-                    sb.Draw(_pixel, new Rectangle(b.X + 2, b.Bottom - 5, 4, 5), new Color(18, 20, 28) * flash);
-                    sb.Draw(_pixel, new Rectangle(b.Right - 6, b.Bottom - 5, 4, 5), new Color(18, 20, 28) * flash);
-                    break;
+                    default:
+                        Color accent = GetElementColor(hero.Element);
+                        sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 7, b.Width - 2, b.Height - 10), new Color(34, 38, 52) * flash);
+                        sb.Draw(_pixel, new Rectangle(b.X + 3, b.Y + 1, 8, 7), new Color(232, 210, 192) * flash);
+                        sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 15, b.Width - 2, 3), accent * flash);
+                        sb.Draw(_pixel, new Rectangle(b.X + 2, b.Bottom - 5, 4, 5), new Color(18, 20, 28) * flash);
+                        sb.Draw(_pixel, new Rectangle(b.Right - 6, b.Bottom - 5, 4, 5), new Color(18, 20, 28) * flash);
+                        break;
+                }
             }
 
             // Active Volt Drain Beam
@@ -743,6 +1028,11 @@ public sealed class GameRenderer : IDisposable
         if (_disposed)
             return;
         _disposed = true;
+        foreach (SpriteStrip strip in _sprites.Values)
+        {
+            strip.Texture.Dispose();
+        }
+        _sprites.Clear();
         _pixel.Dispose();
     }
 }

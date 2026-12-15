@@ -137,4 +137,59 @@ public sealed class TileMap
 
         return map;
     }
+
+    /// <summary>
+    /// Creates an enemy-free 40x20 (640x320 px) Svalbard Practice Arena with stepped platforms
+    /// and catwalks for testing movement, jumping, drop-through, and abilities.
+    /// </summary>
+    public static TileMap CreatePracticeArena()
+    {
+        const int width = 40;
+        const int height = 20;
+        const int tileSize = 16;
+
+        var map = new TileMap("Svalbard_Practice_Range", width, height, tileSize);
+
+        // Ground floor (rows 18-19) and ceiling (row 0)
+        for (int x = 0; x < width; x++)
+        {
+            map.SetTile(x, 0, TileKind.Solid);
+            map.SetTile(x, 18, TileKind.Solid);
+            map.SetTile(x, 19, TileKind.Solid);
+        }
+
+        // Side walls
+        for (int y = 0; y < height; y++)
+        {
+            map.SetTile(0, y, TileKind.Solid);
+            map.SetTile(width - 1, y, TileKind.Solid);
+        }
+
+        // Solid training blocks for jump / ledge testing
+        for (int x = 10; x <= 12; x++)
+        {
+            map.SetTile(x, 16, TileKind.Solid);
+            map.SetTile(x, 17, TileKind.Solid);
+        }
+
+        for (int x = 28; x <= 30; x++)
+        {
+            map.SetTile(x, 15, TileKind.Solid);
+            map.SetTile(x, 16, TileKind.Solid);
+            map.SetTile(x, 17, TileKind.Solid);
+        }
+
+        // Stepped one-way catwalk platforms for jump + drop-through practice
+        for (int x = 3; x <= 8; x++) map.SetTile(x, 14, TileKind.OneWayPlatform);
+        for (int x = 15; x <= 21; x++) map.SetTile(x, 14, TileKind.OneWayPlatform);
+        for (int x = 22; x <= 26; x++) map.SetTile(x, 11, TileKind.OneWayPlatform);
+        for (int x = 10; x <= 16; x++) map.SetTile(x, 10, TileKind.OneWayPlatform);
+        for (int x = 32; x <= 37; x++) map.SetTile(x, 12, TileKind.OneWayPlatform);
+        for (int x = 18; x <= 25; x++) map.SetTile(x, 7, TileKind.OneWayPlatform);
+
+        // Solo Kael spawn on the left side of the training floor
+        map.Spawns.Add(new EntitySpawn("PlayerSpawn", new Vector2(4 * tileSize, 16 * tileSize), 16, 24, new Dictionary<string, string> { ["PlayerIndex"] = "0" }));
+
+        return map;
+    }
 }

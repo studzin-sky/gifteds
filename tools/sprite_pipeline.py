@@ -139,10 +139,25 @@ def load_palette(spec: str) -> list[tuple[int, int, int]]:
     return [parse_hex_color(item) for item in raw_items]
 
 
+def slice_strip(image: "Image.Image", frame_count: int) -> list["Image.Image"]:
+    """Splits a horizontal spritesheet strip into an equal number of frames."""
+    if frame_count <= 1:
+        return [image]
+    w, h = image.size
+    frame_w = w // frame_count
+    if frame_w <= 0:
+        raise ValueError(f"Image width {w} is too small to slice into {frame_count} frames.")
+    return [
+        image.crop((i * frame_w, 0, (i + 1) * frame_w, h))
+        for i in range(frame_count)
+    ]
+
+
 def remove_background(
     img: "Image.Image",
     bg_color: tuple[int, int, int] | None,
     tolerance: int,
+    despill: bool = True,
 ) -> "Image.Image":
     rgba = img.convert("RGBA")
     if bg_color is None:
@@ -150,8 +165,10 @@ def remove_background(
 
     br, bg, bb = bg_color
     tol_sq = tolerance * tolerance * 3
+    is_green_key = bg > 200 and br < 60 and bb < 60
     pixels = rgba.load()
     width, height = rgba.size
+
     for y in range(height):
         for x in range(width):
             r, g, b, a = pixels[x, y]
@@ -162,6 +179,12 @@ def remove_background(
             db = b - bb
             if (dr * dr + dg * dg + db * db) <= tol_sq:
                 pixels[x, y] = (0, 0, 0, 0)
+            elif is_green_key and g > 130 and (g - max(r, b)) > 55:
+                # Key out JPEG-compressed neon-green fringe pixels around outlines
+                pixels[x, y] = (0, 0, 0, 0)
+            elif despill and is_green_key and g > max(r, b) + 18:
+                # Suppress green spill on surviving outline pixels
+                pixels[x, y] = (r, max(r, b), b, a)
     return rgba
 
 
@@ -412,6 +435,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional palette preset ('kael', 'volt', 'valparaiso'), comma-separated hex colors, or palette file.",
     )
     parser.add_argument(
+        "--frames",
+        type=int,
+        default=1,
+        help="Slice each input image horizontally into N equal frames before processing (default: 1).",
+    )
+    parser.add_argument(
         "--pack-sheet",
         action="store_true",
         help="Pack all processed frames horizontally into a single spritesheet PNG + JSON manifest.",
@@ -442,18 +471,25 @@ def main(argv: Iterable[str] | None = None) -> int:
     processed_frames: list[tuple[str, Image.Image]] = []
     for path in input_files:
         with Image.open(path) as src:
-            out_img = process_sprite(
-                src,
-                target_size=args.size,
-                bg_spec=args.bg_color,
-                tolerance=args.tolerance,
-                align=args.align,
-                palette=palette,
-                padding=args.padding,
-            )
-            processed_frames.append((path.stem, out_img))
+            sliced = slice_strip(src, args.frames)
+            for idx, frame_src in enumerate(sliced):
+                out_img = process_sprite(
+                    frame_src,
+                    target_size=args.size,
+                    bg_spec=args.bg_color,
+                    tolerance=args.tolerance,
+                    align=args.align,
+                    palette=palette,
+                    padding=args.padding,
+                )
+                frame_name = f"{path.stem}_{idx}" if len(sliced) > 1 else path.stem
+                processed_frames.append((frame_name, out_img))
 
-    if args.pack_sheet:
+    should_pack = args.pack_sheet or (
+        len(processed_frames) > 1 and args.output.suffix.lower() in (".png", ".webp", ".bmp")
+    )
+
+    if should_pack:
         sheet, manifest = pack_spritesheet(processed_frames, args.size)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         sheet.save(args.output)

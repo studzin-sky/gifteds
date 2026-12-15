@@ -12,14 +12,20 @@ public sealed class GameSession
     private readonly List<Vector2> _playerSpawns = new();
     private float _drainElementTickTimer;
 
-    public GameSession(TileMap map, int initialPlayerCount = 2)
+    public GameSession(TileMap map, int initialPlayerCount = 2, bool isPractice = false)
     {
         Map = map;
+        IsPractice = isPractice;
         LoadSpawnsFromMap(initialPlayerCount);
-        SetMimorMessage("M.I.M.I.R.: Port Valparaiso. Vektor kontroluje omniki wiazkami. Odetnij je.", 6.0f);
+        SetMimorMessage(
+            isPractice
+                ? "M.I.M.I.R.: Svalbard Practice Range. Test movement, jumps and Hydro-Cut, Kael."
+                : "M.I.M.I.R.: Port Valparaiso. Vektor kontroluje omniki wiazkami. Odetnij je.",
+            6.0f);
     }
 
     public TileMap Map { get; }
+    public bool IsPractice { get; }
     public List<HeroEntity> Heroes { get; } = new();
     public List<OmnikEntity> Omniks { get; } = new();
     public PuppeteerBoss? Boss { get; private set; }
