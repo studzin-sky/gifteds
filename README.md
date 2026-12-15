@@ -87,8 +87,7 @@ Drop any `<hero>_<anim>.png` into `Content/Sprites/` and `GameRenderer` loads it
 │   ├── Maps/                  # LDtk arenas (valparaiso_arena.ldtk)
 │   └── Sprites/               # Processed PNG spritesheets & manifests
 ├── tools/                     # CLI sprite_pipeline.py, sprite_gen.py, characters.json
-├── .github/workflows/ci.yml   # Linux DesktopGL + Windows DX12 / NativeAOT CI
-└── gifteds_game_design_document_gdd.md
+└── .github/workflows/ci.yml   # Linux DesktopGL + Windows DX12 / NativeAOT CI
 ```
 
 ---
