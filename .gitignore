@@ -1,0 +1,40 @@
+## .NET / Visual Studio / Rider
+bin/
+obj/
+out/
+publish/
+*.user
+*.suo
+*.cache
+*.db
+*.log
+.vs/
+.idea/
+*.DotSettings.user
+TestResults/
+coverage*/
+
+## MonoGame Content Pipeline
+Content/bin/
+Content/obj/
+*.mgcontent
+*.xnb
+
+## Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+## OS / Editors
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json

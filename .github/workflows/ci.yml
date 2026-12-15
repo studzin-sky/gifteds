@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  linux-desktopgl:
+    name: Linux DesktopGL Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore DesktopGL & Tests
+        run: |
+          dotnet restore src/Gifteds.DesktopGL/Gifteds.DesktopGL.csproj
+          dotnet restore tests/Gifteds.Tests/Gifteds.Tests.csproj
+
+      - name: Build DesktopGL (Release)
+        run: dotnet build src/Gifteds.DesktopGL/Gifteds.DesktopGL.csproj -c Release --no-restore
+
+      - name: Run Unit Tests
+        run: dotnet test tests/Gifteds.Tests/Gifteds.Tests.csproj -c Release --no-restore --verbosity normal
+
+  windows-dx12-aot:
+    name: Windows DX12 Build, Test & NativeAOT Check
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore Solution
+        run: dotnet restore Gifteds.sln
+
+      - name: Build WindowsDX12 (Release)
+        run: dotnet build src/Gifteds.WindowsDX12/Gifteds.WindowsDX12.csproj -c Release --no-restore
+
+      - name: Run Unit Tests
+        run: dotnet test tests/Gifteds.Tests/Gifteds.Tests.csproj -c Release --no-restore --verbosity normal
+
+      - name: Verify NativeAOT Publish (win-x64)
+        run: dotnet publish src/Gifteds.WindowsDX12/Gifteds.WindowsDX12.csproj -c Release -r win-x64 --no-restore

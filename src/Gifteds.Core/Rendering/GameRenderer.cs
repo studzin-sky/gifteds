@@ -1,0 +1,748 @@
+using Gifteds.Core.Camera;
+using Gifteds.Core.Common;
+using Gifteds.Core.Entities;
+using Gifteds.Core.World;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+
+namespace Gifteds.Core.Rendering;
+
+/// <summary>
+/// 100% code-first MonoGame renderer for GIFTEDS (480x270 virtual resolution).
+/// Uses a runtime-generated 1x1 white pixel texture and <see cref="PixelFont"/> so
+/// DesktopGL and WindowsDX12 boot with zero .xnb Content Pipeline dependencies.
+/// </summary>
+public sealed class GameRenderer : IDisposable
+{
+    private readonly Texture2D _pixel;
+    private float _animTime;
+    private bool _disposed;
+
+    public GameRenderer(GraphicsDevice graphicsDevice)
+    {
+        ArgumentNullException.ThrowIfNull(graphicsDevice);
+        _pixel = new Texture2D(graphicsDevice, 1, 1);
+        _pixel.SetData([Color.White]);
+        Particles = new ParticleSystem();
+    }
+
+    public ParticleSystem Particles { get; }
+
+    public void Update(GameSession session, CoopCamera camera, float dt)
+    {
+        _animTime += dt;
+
+        if (session.PendingVfx.Count > 0)
+        {
+            for (int i = 0; i < session.PendingVfx.Count; i++)
+            {
+                VfxEvent evt = session.PendingVfx[i];
+                Particles.Emit(in evt);
+            }
+            session.ClearPendingVfx();
+        }
+
+        Particles.Update(dt);
+
+        float sessionShake = session.ConsumeCameraShake();
+        float vfxShake = Particles.ConsumeScreenShake();
+        float totalShake = MathF.Max(sessionShake, vfxShake);
+        if (totalShake > 0f)
+        {
+            camera.AddShake(totalShake);
+        }
+    }
+
+    public void Draw(SpriteBatch spriteBatch, GameSession session, CoopCamera camera)
+    {
+        // 1. Parallax Valparaiso Port Background (virtual screen space 480x270)
+        spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
+        DrawValparaisoBackground(spriteBatch, camera);
+        spriteBatch.End();
+
+        // 2. World Space (Tiles, Generators, Hazards, Tethers, Entities, Projectiles, VFX)
+        Matrix view = camera.GetViewMatrix(GameConstants.VirtualWidth, GameConstants.VirtualHeight);
+        spriteBatch.Begin(
+            SpriteSortMode.Deferred,
+            BlendState.AlphaBlend,
+            SamplerState.PointClamp,
+            DepthStencilState.None,
+            RasterizerState.CullNone,
+            effect: null,
+            transformMatrix: view);
+
+        DrawTileMap(spriteBatch, session.Map);
+        DrawGenerators(spriteBatch, session.Generators);
+        DrawHazards(spriteBatch, session.Hazards);
+
+        if (session.Boss is { IsAlive: true } boss)
+        {
+            DrawTethers(spriteBatch, boss);
+        }
+
+        DrawOmniks(spriteBatch, session.Omniks);
+
+        if (session.Boss is { IsAlive: true } aliveBoss)
+        {
+            DrawBoss(spriteBatch, aliveBoss);
+        }
+
+        DrawAssistGhosts(spriteBatch, session.AssistGhosts);
+        DrawHeroes(spriteBatch, session.Heroes);
+        DrawProjectiles(spriteBatch, session.Projectiles);
+        Particles.DrawWorld(spriteBatch, _pixel);
+        spriteBatch.End();
+
+        // 3. HUD & M.I.M.I.R. Radio Overlay (virtual screen space 480x270)
+        spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
+        DrawHud(spriteBatch, session);
+        spriteBatch.End();
+    }
+
+    private void DrawValparaisoBackground(SpriteBatch sb, CoopCamera camera)
+    {
+        const int w = GameConstants.VirtualWidth;
+        const int h = GameConstants.VirtualHeight;
+
+        // Dusk sky gradient bands
+        Color[] skyBands =
+        [
+            new Color(14, 20, 40),
+            new Color(24, 32, 62),
+            new Color(44, 46, 82),
+            new Color(78, 56, 94),
+            new Color(138, 76, 108),
+            new Color(196, 104, 122),
+            new Color(235, 148, 134)
+        ];
+
+        int horizonY = 196;
+        int bandHeight = horizonY / skyBands.Length + 1;
+        for (int i = 0; i < skyBands.Length; i++)
+        {
+            sb.Draw(_pixel, new Rectangle(0, i * bandHeight, w, bandHeight + 1), skyBands[i]);
+        }
+
+        // Low dusk sun glow
+        int sunX = (int)(w * 0.72f - camera.Position.X * 0.03f);
+        sb.Draw(_pixel, new Rectangle(sunX - 18, 146, 36, 36), new Color(255, 190, 140, 60));
+        sb.Draw(_pixel, new Rectangle(sunX - 10, 154, 20, 20), new Color(255, 220, 170, 110));
+
+        // Distant terraced Valparaiso hills (parallax 0.08)
+        int hillOffset = (int)(-camera.Position.X * 0.08f) % 160;
+        for (int x = hillOffset - 160; x < w + 160; x += 160)
+        {
+            sb.Draw(_pixel, new Rectangle(x, 142, 74, 54), new Color(28, 30, 52));
+            sb.Draw(_pixel, new Rectangle(x + 64, 152, 98, 44), new Color(34, 36, 60));
+            // Tiny hillside house windows
+            sb.Draw(_pixel, new Rectangle(x + 14, 152, 3, 3), new Color(255, 205, 110, 180));
+            sb.Draw(_pixel, new Rectangle(x + 28, 160, 3, 3), new Color(110, 225, 255, 160));
+            sb.Draw(_pixel, new Rectangle(x + 88, 164, 3, 3), new Color(255, 180, 100, 180));
+            sb.Draw(_pixel, new Rectangle(x + 112, 158, 3, 3), new Color(255, 205, 110, 170));
+        }
+
+        // Distant port gantry cranes (parallax 0.16)
+        int craneOffset = (int)(-camera.Position.X * 0.16f) % 220;
+        var craneColor = new Color(20, 24, 40);
+        for (int x = craneOffset - 220; x < w + 220; x += 220)
+        {
+            sb.Draw(_pixel, new Rectangle(x + 30, 104, 6, 92), craneColor);
+            sb.Draw(_pixel, new Rectangle(x + 12, 104, 54, 5), craneColor);
+            sb.Draw(_pixel, new Rectangle(x + 56, 109, 2, 26), craneColor);
+            sb.Draw(_pixel, new Rectangle(x + 145, 116, 5, 80), craneColor);
+            sb.Draw(_pixel, new Rectangle(x + 126, 116, 48, 4), craneColor);
+        }
+
+        // Ocean horizon & shimmer
+        sb.Draw(_pixel, new Rectangle(0, horizonY, w, h - horizonY), new Color(18, 34, 58));
+        sb.Draw(_pixel, new Rectangle(0, horizonY, w, 2), new Color(92, 138, 172));
+        for (int i = 0; i < 14; i++)
+        {
+            float shimmer = MathF.Sin(_animTime * 2.2f + i * 0.9f);
+            int sx = (i * 38 + (int)(shimmer * 6f)) % w;
+            int sy = horizonY + 8 + (i % 5) * 11;
+            sb.Draw(_pixel, new Rectangle(sx, sy, 14, 1), new Color(140, 195, 225, 95));
+        }
+    }
+
+    private void DrawTileMap(SpriteBatch sb, TileMap map)
+    {
+        int ts = map.TileSize;
+        for (int ty = 0; ty < map.Height; ty++)
+        {
+            for (int tx = 0; tx < map.Width; tx++)
+            {
+                TileKind kind = map.GetTile(tx, ty);
+                if (kind == TileKind.Empty)
+                    continue;
+
+                int px = tx * ts;
+                int py = ty * ts;
+
+                switch (kind)
+                {
+                    case TileKind.Solid:
+                        sb.Draw(_pixel, new Rectangle(px, py, ts, ts), new Color(42, 48, 62));
+                        if (map.GetTile(tx, ty - 1) != TileKind.Solid)
+                        {
+                            // Top industrial steel trim
+                            sb.Draw(_pixel, new Rectangle(px, py, ts, 3), new Color(88, 102, 126));
+                            sb.Draw(_pixel, new Rectangle(px, py, ts, 1), new Color(132, 150, 178));
+                        }
+                        // Subtle panel rivet
+                        sb.Draw(_pixel, new Rectangle(px + 3, py + 6, 2, 2), new Color(28, 32, 44));
+                        sb.Draw(_pixel, new Rectangle(px + ts - 5, py + ts - 5, 2, 2), new Color(28, 32, 44));
+                        break;
+
+                    case TileKind.OneWayPlatform:
+                        // Crane catwalk girder
+                        sb.Draw(_pixel, new Rectangle(px, py, ts, 4), new Color(108, 120, 142));
+                        sb.Draw(_pixel, new Rectangle(px, py, ts, 1), new Color(185, 198, 218));
+                        // Yellow/dark hazard accent on catwalk edge
+                        sb.Draw(_pixel, new Rectangle(px + 2, py + 2, 4, 2), new Color(230, 168, 42));
+                        sb.Draw(_pixel, new Rectangle(px + 10, py + 2, 4, 2), new Color(230, 168, 42));
+                        // Lattice truss underneath
+                        sb.Draw(_pixel, new Rectangle(px + 2, py + 4, 1, 3), new Color(56, 64, 82));
+                        sb.Draw(_pixel, new Rectangle(px + ts - 3, py + 4, 1, 3), new Color(56, 64, 82));
+                        break;
+
+                    case TileKind.Hazard:
+                        sb.Draw(_pixel, new Rectangle(px, py + 8, ts, ts - 8), new Color(64, 24, 24));
+                        for (int s = 0; s < ts; s += 4)
+                        {
+                            Color stripe = ((s / 4 + tx) % 2 == 0)
+                                ? new Color(255, 168, 38)
+                                : new Color(36, 24, 28);
+                            sb.Draw(_pixel, new Rectangle(px + s, py + 6, 4, 3), stripe);
+                        }
+                        break;
+                }
+            }
+        }
+    }
+
+    private void DrawGenerators(SpriteBatch sb, IReadOnlyList<GeneratorNode> generators)
+    {
+        for (int i = 0; i < generators.Count; i++)
+        {
+            GeneratorNode gen = generators[i];
+            Rectangle r = gen.Bounds.ToRectangle();
+
+            // Pylon housing
+            sb.Draw(_pixel, r, new Color(34, 40, 54));
+            sb.Draw(_pixel, new Rectangle(r.X + 2, r.Y + 2, r.Width - 4, r.Height - 4), new Color(20, 24, 34));
+
+            // Energy core fill
+            float ratio = Math.Clamp(gen.Energy / gen.MaxEnergy, 0f, 1f);
+            int fillH = (int)MathF.Round((r.Height - 8) * ratio);
+            if (fillH > 0)
+            {
+                float pulse = 0.8f + 0.2f * MathF.Sin(_animTime * 6f + i);
+                Color coreColor = gen.HasEnergy
+                    ? new Color(76, 214, 255) * pulse
+                    : new Color(255, 110, 60);
+                sb.Draw(_pixel, new Rectangle(r.X + 4, r.Bottom - 4 - fillH, r.Width - 8, fillH), coreColor);
+            }
+
+            // Top coil cap
+            sb.Draw(_pixel, new Rectangle(r.X - 1, r.Y, r.Width + 2, 3), new Color(255, 180, 60));
+        }
+    }
+
+    private void DrawHazards(SpriteBatch sb, IReadOnlyList<HazardZone> hazards)
+    {
+        for (int i = 0; i < hazards.Count; i++)
+        {
+            HazardZone hz = hazards[i];
+            if (!hz.IsAlive)
+                continue;
+
+            Rectangle r = hz.Bounds.ToRectangle();
+            Color fill = hz.Element switch
+            {
+                ElementType.Earth => new Color(118, 128, 72),
+                ElementType.Fire => new Color(255, 96, 36, 175),
+                ElementType.Water => new Color(64, 200, 240, 140),
+                ElementType.Electricity => new Color(110, 230, 255, 150),
+                _ => new Color(160, 180, 200, 130)
+            };
+
+            sb.Draw(_pixel, r, fill);
+            if (hz.BlocksProjectiles)
+            {
+                // Erda stone wall runes
+                sb.Draw(_pixel, new Rectangle(r.X, r.Y, r.Width, 2), new Color(218, 186, 88));
+                sb.Draw(_pixel, new Rectangle(r.X + 2, r.Y + 5, r.Width - 4, 2), new Color(195, 224, 110));
+            }
+        }
+    }
+
+    private void DrawTethers(SpriteBatch sb, PuppeteerBoss boss)
+    {
+        for (int i = 0; i < boss.Tethers.Count; i++)
+        {
+            Tether tether = boss.Tethers[i];
+            if (!tether.Target.IsAlive)
+                continue;
+
+            if (tether.IsActive)
+            {
+                // Phase 1: pulsing amber energy beam
+                float pulse = 0.72f + 0.28f * MathF.Sin(_animTime * 8f + i * 1.4f);
+                Color amber = new Color(255, 182, 38) * pulse;
+                ParticleSystem.DrawJaggedBeam(
+                    sb,
+                    _pixel,
+                    boss.Center,
+                    tether.Target.Center,
+                    amber,
+                    2f,
+                    (int)(_animTime * 16f) + i * 31);
+
+                // Data packet node sliding along tether
+                float packetT = (_animTime * 0.9f + i * 0.37f) % 1f;
+                Vector2 packetPos = Vector2.Lerp(boss.Center, tether.Target.Center, packetT);
+                sb.Draw(_pixel, new Rectangle((int)packetPos.X - 2, (int)packetPos.Y - 2, 4, 4), new Color(255, 240, 170));
+            }
+            else
+            {
+                // Phase 2: severed crackling red stubs
+                Vector2 dir = tether.Target.Center - boss.Center;
+                if (dir.LengthSquared() > 1f)
+                {
+                    dir.Normalize();
+                    Color redSpark = new Color(255, 68, 68, 210);
+                    ParticleSystem.DrawJaggedBeam(
+                        sb,
+                        _pixel,
+                        boss.Center,
+                        boss.Center + dir * 16f,
+                        redSpark,
+                        1.5f,
+                        (int)(_animTime * 24f) + i * 17);
+                    ParticleSystem.DrawJaggedBeam(
+                        sb,
+                        _pixel,
+                        tether.Target.Center,
+                        tether.Target.Center - dir * 12f,
+                        redSpark,
+                        1.5f,
+                        (int)(_animTime * 24f) + i * 29);
+                }
+            }
+        }
+    }
+
+    private void DrawHeroes(SpriteBatch sb, IReadOnlyList<HeroEntity> heroes)
+    {
+        for (int i = 0; i < heroes.Count; i++)
+        {
+            HeroEntity hero = heroes[i];
+            Rectangle b = hero.Body.Bounds.ToRectangle();
+            Color pColor = GetPlayerColor(hero.PlayerIndex);
+
+            // P1-P4 underfoot ring + label
+            sb.Draw(_pixel, new Rectangle(b.X - 2, b.Bottom - 2, b.Width + 4, 3), pColor * 0.85f);
+            PixelFont.DrawStringCentered(sb, _pixel, $"P{hero.PlayerIndex + 1}", new Vector2(b.Center.X, b.Top - 7), pColor, 1);
+
+            if (hero.IsDowned)
+            {
+                // Slumped silhouette
+                sb.Draw(_pixel, new Rectangle(b.X - 2, b.Bottom - 10, b.Width + 4, 10), new Color(70, 32, 38));
+                sb.Draw(_pixel, new Rectangle(b.X, b.Bottom - 8, 6, 5), pColor);
+                if (hero.ReviveProgress > 0f)
+                {
+                    int rw = (int)MathF.Round(18f * Math.Clamp(hero.ReviveProgress / GameConstants.ReviveDuration, 0f, 1f));
+                    sb.Draw(_pixel, new Rectangle(b.Center.X - 9, b.Top - 14, 18, 3), new Color(20, 20, 28));
+                    sb.Draw(_pixel, new Rectangle(b.Center.X - 9, b.Top - 14, rw, 3), new Color(90, 255, 140));
+                }
+                continue;
+            }
+
+            float flash = hero.IsInvulnerable && ((int)(_animTime * 24f) % 2 == 0) ? 0.55f : 1f;
+            int dir = hero.FacingRight ? 1 : -1;
+
+            // Stylized AoT-inspired silhouette
+            switch (hero.HeroId)
+            {
+                case HeroId.Kael:
+                    // Dark tactical cloak + cyan belt capacitors
+                    sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 7, b.Width - 2, b.Height - 10), new Color(24, 34, 58) * flash);
+                    sb.Draw(_pixel, new Rectangle(b.X + (dir > 0 ? 0 : 3), b.Y + 8, b.Width - 3, 12), new Color(36, 52, 84) * flash);
+                    // Head + dark hair
+                    sb.Draw(_pixel, new Rectangle(b.X + 3, b.Y + 1, 8, 7), new Color(230, 210, 195) * flash);
+                    sb.Draw(_pixel, new Rectangle(b.X + 2, b.Y, 10, 3), new Color(18, 22, 34) * flash);
+                    // Cyan belt capacitor & glyphs
+                    sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 16, b.Width - 2, 3), new Color(0, 245, 212) * flash);
+                    // Boots
+                    sb.Draw(_pixel, new Rectangle(b.X + 2, b.Bottom - 5, 4, 5), new Color(14, 18, 28) * flash);
+                    sb.Draw(_pixel, new Rectangle(b.Right - 6, b.Bottom - 5, 4, 5), new Color(14, 18, 28) * flash);
+                    break;
+
+                case HeroId.Volt:
+                    // Dark mining work coat + orange safety stripes + headlamp + boxy batteries
+                    sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 7, b.Width - 2, b.Height - 10), new Color(34, 36, 46) * flash);
+                    // Orange safety stripe across coat
+                    sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 11, b.Width - 2, 2), new Color(255, 123, 0) * flash);
+                    // Head + headlamp goggles
+                    sb.Draw(_pixel, new Rectangle(b.X + 3, b.Y + 1, 8, 7), new Color(235, 212, 196) * flash);
+                    sb.Draw(_pixel, new Rectangle(b.X + 2, b.Y, 10, 3), new Color(68, 48, 38) * flash);
+                    int lampX = dir > 0 ? b.Right - 4 : b.X;
+                    sb.Draw(_pixel, new Rectangle(lampX, b.Y + 2, 4, 3), new Color(255, 215, 90) * flash);
+                    // Boxy belt batteries
+                    sb.Draw(_pixel, new Rectangle(b.X, b.Y + 15, 4, 5), new Color(76, 201, 240) * flash);
+                    sb.Draw(_pixel, new Rectangle(b.Right - 4, b.Y + 15, 4, 5), new Color(76, 201, 240) * flash);
+                    // Boots
+                    sb.Draw(_pixel, new Rectangle(b.X + 2, b.Bottom - 5, 4, 5), new Color(18, 20, 26) * flash);
+                    sb.Draw(_pixel, new Rectangle(b.Right - 6, b.Bottom - 5, 4, 5), new Color(18, 20, 26) * flash);
+                    break;
+
+                default:
+                    Color accent = GetElementColor(hero.Element);
+                    sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 7, b.Width - 2, b.Height - 10), new Color(34, 38, 52) * flash);
+                    sb.Draw(_pixel, new Rectangle(b.X + 3, b.Y + 1, 8, 7), new Color(232, 210, 192) * flash);
+                    sb.Draw(_pixel, new Rectangle(b.X + 1, b.Y + 15, b.Width - 2, 3), accent * flash);
+                    sb.Draw(_pixel, new Rectangle(b.X + 2, b.Bottom - 5, 4, 5), new Color(18, 20, 28) * flash);
+                    sb.Draw(_pixel, new Rectangle(b.Right - 6, b.Bottom - 5, 4, 5), new Color(18, 20, 28) * flash);
+                    break;
+            }
+
+            // Active Volt Drain Beam
+            if (hero.IsDraining && hero.DrainTargetPoint is Vector2 drainTarget)
+            {
+                ParticleSystem.DrawJaggedBeam(
+                    sb,
+                    _pixel,
+                    hero.Center,
+                    drainTarget,
+                    new Color(255, 214, 96),
+                    2f,
+                    (int)(_animTime * 30f));
+            }
+
+            // Active Volt EMP Charge Aura
+            if (hero.IsChargingEmp)
+            {
+                float r = 18f + hero.EmpChargeProgress * 22f;
+                ParticleSystem.DrawCircleOutline(sb, _pixel, hero.Center, r, new Color(110, 230, 255, 190), 1.5f);
+            }
+
+            // Active Kael Whirlpool Ring
+            if (hero.IsWhirlpoolActive)
+            {
+                ParticleSystem.DrawCircleOutline(sb, _pixel, hero.Center, 22f, new Color(90, 235, 255, 200), 2f);
+            }
+        }
+    }
+
+    private void DrawOmniks(SpriteBatch sb, IReadOnlyList<OmnikEntity> omniks)
+    {
+        for (int i = 0; i < omniks.Count; i++)
+        {
+            OmnikEntity o = omniks[i];
+            if (!o.IsAlive)
+                continue;
+
+            Rectangle b = o.Body.Bounds.ToRectangle();
+            Color visor = o.Mode == OmnikMode.Connected ? new Color(255, 182, 48) : new Color(255, 64, 64);
+
+            switch (o.Kind)
+            {
+                case OmnikKind.Strider:
+                    // Sleek crimson/gunmetal blade bot
+                    sb.Draw(_pixel, new Rectangle(b.X + 2, b.Y + 4, b.Width - 4, b.Height - 8), new Color(54, 58, 72));
+                    sb.Draw(_pixel, new Rectangle(b.X + 3, b.Y, b.Width - 6, 6), new Color(168, 38, 56));
+                    sb.Draw(_pixel, new Rectangle(b.X + 4, b.Y + 2, b.Width - 8, 2), visor);
+                    // Arm blades
+                    int bladeX = o.FacingRight ? b.Right - 2 : b.X - 5;
+                    sb.Draw(_pixel, new Rectangle(bladeX, b.Y + 9, 7, 3), new Color(210, 220, 235));
+                    sb.Draw(_pixel, new Rectangle(b.X + 2, b.Bottom - 5, 3, 5), new Color(32, 34, 42));
+                    sb.Draw(_pixel, new Rectangle(b.Right - 5, b.Bottom - 5, 3, 5), new Color(32, 34, 42));
+                    break;
+
+                case OmnikKind.Bastion:
+                    // Bulky shielded mech
+                    sb.Draw(_pixel, b, new Color(46, 54, 70));
+                    sb.Draw(_pixel, new Rectangle(b.X - 2, b.Y + 3, b.Width + 4, 8), new Color(82, 94, 114));
+                    sb.Draw(_pixel, new Rectangle(b.X + 6, b.Y + 5, b.Width - 12, 3), visor);
+                    if (o.IsShielded)
+                    {
+                        int shieldX = o.FacingRight ? b.Right + 1 : b.X - 4;
+                        sb.Draw(_pixel, new Rectangle(shieldX, b.Y + 2, 3, b.Height - 4), new Color(76, 205, 255, 220));
+                    }
+                    break;
+
+                case OmnikKind.Viper:
+                    // Hovering ranged drone
+                    sb.Draw(_pixel, new Rectangle(b.X, b.Y + 3, b.Width, b.Height - 6), new Color(64, 70, 88));
+                    sb.Draw(_pixel, new Rectangle(b.X + 4, b.Y + 5, b.Width - 8, 4), visor);
+                    sb.Draw(_pixel, new Rectangle(b.Center.X - 2, b.Bottom - 3, 4, 3), new Color(255, 140, 40));
+                    break;
+            }
+
+            // Overhead HP + Shield bar
+            int barW = Math.Max(16, b.Width);
+            int barX = b.Center.X - barW / 2;
+            int barY = b.Y - 6;
+            sb.Draw(_pixel, new Rectangle(barX, barY, barW, 3), new Color(16, 18, 24));
+            int hpW = (int)MathF.Round(barW * Math.Clamp(o.Hp / o.MaxHp, 0f, 1f));
+            sb.Draw(_pixel, new Rectangle(barX, barY, hpW, 3), new Color(225, 68, 78));
+
+            if (o.MaxShieldHp > 0f && o.IsShielded)
+            {
+                int shW = (int)MathF.Round(barW * Math.Clamp(o.ShieldHp / o.MaxShieldHp, 0f, 1f));
+                sb.Draw(_pixel, new Rectangle(barX, barY - 3, shW, 2), new Color(76, 205, 255));
+            }
+
+            if (o.Status.ActiveElement != ElementType.None)
+            {
+                sb.Draw(_pixel, new Rectangle(b.Center.X - 2, barY - 6, 4, 4), GetElementColor(o.Status.ActiveElement));
+            }
+
+            if (o.IsStunned)
+            {
+                PixelFont.DrawStringCentered(sb, _pixel, "STUN", new Vector2(b.Center.X, barY - 9), Color.Yellow, 1);
+            }
+        }
+    }
+
+    private void DrawBoss(SpriteBatch sb, PuppeteerBoss boss)
+    {
+        Rectangle b = boss.Body.Bounds.ToRectangle();
+        Color aura = boss.Phase == OmnikMode.Connected
+            ? new Color(255, 182, 38)
+            : new Color(255, 72, 72);
+
+        // Tall trenchcoat cyborg silhouette (Fullmetal Alchemist Puppeteer vibe)
+        sb.Draw(_pixel, new Rectangle(b.X, b.Y + 8, b.Width, b.Height - 8), new Color(28, 26, 42));
+        sb.Draw(_pixel, new Rectangle(b.X - 2, b.Y + 18, b.Width + 4, b.Height - 18), new Color(46, 30, 56));
+        // Head + cybernetic visor
+        sb.Draw(_pixel, new Rectangle(b.X + 4, b.Y, b.Width - 8, 9), new Color(190, 196, 212));
+        sb.Draw(_pixel, new Rectangle(b.X + 5, b.Y + 3, b.Width - 10, 3), aura);
+
+        // Glowing data tendrils from shoulders
+        for (int t = -1; t <= 1; t += 2)
+        {
+            Vector2 root = new(b.Center.X + t * 8, b.Y + 14);
+            float sway = MathF.Sin(_animTime * 5f + t) * 5f;
+            Vector2 tip = root + new Vector2(t * 10f + sway, -10f);
+            ParticleSystem.DrawLine(sb, _pixel, root, tip, aura * 0.85f, 1.5f);
+        }
+
+        if (boss.IsTelegraphingEmp)
+        {
+            float pulse = 0.5f + 0.5f * MathF.Sin(_animTime * 22f);
+            ParticleSystem.DrawCircleOutline(sb, _pixel, boss.Center, PuppeteerBoss.EmpRadius, new Color(255, 72, 72) * pulse, 2f);
+        }
+
+        if (boss.IsStunned)
+        {
+            PixelFont.DrawStringCentered(sb, _pixel, "ZWARCIE!", new Vector2(b.Center.X, b.Y - 10), new Color(255, 220, 80), 1);
+        }
+    }
+
+    private void DrawProjectiles(SpriteBatch sb, IReadOnlyList<Projectile> projectiles)
+    {
+        for (int i = 0; i < projectiles.Count; i++)
+        {
+            Projectile p = projectiles[i];
+            if (!p.IsAlive)
+                continue;
+
+            Color c = p.IsPlayerOwned ? GetElementColor(p.Element) : new Color(255, 78, 78);
+            int size = Math.Max(4, (int)MathF.Round(p.Radius * 2f));
+            int x = (int)MathF.Round(p.Position.X - size * 0.5f);
+            int y = (int)MathF.Round(p.Position.Y - size * 0.5f);
+
+            if (p.CutsTethers)
+            {
+                // Flat spinning Hydro-Slash disc
+                sb.Draw(_pixel, new Rectangle(x - 2, y + size / 2 - 2, size + 4, 4), c);
+                sb.Draw(_pixel, new Rectangle(x, y + size / 2 - 1, size, 2), Color.White);
+            }
+            else
+            {
+                sb.Draw(_pixel, new Rectangle(x, y, size, size), c);
+                sb.Draw(_pixel, new Rectangle(x + 1, y + 1, Math.Max(1, size - 2), Math.Max(1, size - 2)), Color.White * 0.7f);
+            }
+        }
+    }
+
+    private void DrawAssistGhosts(SpriteBatch sb, IReadOnlyList<AssistGhost> ghosts)
+    {
+        for (int i = 0; i < ghosts.Count; i++)
+        {
+            AssistGhost g = ghosts[i];
+            if (!g.IsAlive)
+                continue;
+
+            Color c = GetHeroColor(g.HeroId) * 0.75f;
+            int x = (int)MathF.Round(g.Position.X - 7f);
+            int y = (int)MathF.Round(g.Position.Y - 26f);
+            sb.Draw(_pixel, new Rectangle(x, y, 14, 26), c);
+            PixelFont.DrawStringCentered(sb, _pixel, g.MoveName, new Vector2(g.Position.X, y - 7), Color.White, 1);
+        }
+    }
+
+    private void DrawHud(SpriteBatch sb, GameSession session)
+    {
+        // Top-left: P1..P4 Hero Cards
+        for (int i = 0; i < session.Heroes.Count; i++)
+        {
+            HeroEntity h = session.Heroes[i];
+            int cardX = 8 + i * 114;
+            int cardY = 6;
+            Color pColor = GetPlayerColor(h.PlayerIndex);
+
+            sb.Draw(_pixel, new Rectangle(cardX, cardY, 108, 34), new Color(10, 14, 24, 200));
+            sb.Draw(_pixel, new Rectangle(cardX, cardY, 108, 1), pColor);
+
+            string title = $"P{h.PlayerIndex + 1} {h.Codename.ToUpperInvariant()}";
+            PixelFont.DrawString(sb, _pixel, title, new Vector2(cardX + 4, cardY + 3), pColor, 1);
+
+            // HP bar
+            DrawBar(sb, cardX + 4, cardY + 12, 64, 4, h.Hp / h.MaxHp, new Color(68, 214, 118));
+            // MP bar
+            DrawBar(sb, cardX + 4, cardY + 18, 64, 3, h.Mp / h.MaxMp, new Color(76, 201, 240));
+            // Ultimate bar
+            DrawBar(sb, cardX + 4, cardY + 23, 64, 3, h.UltimateCharge / 100f, new Color(255, 209, 102));
+
+            // LB / RB Assist badges
+            string lbText = h.LeftAssistCooldown > 0f ? $"LB:{(int)MathF.Ceiling(h.LeftAssistCooldown)}" : $"LB:{h.LeftAssistHero.ToString()[..2].ToUpperInvariant()}";
+            string rbText = h.RightAssistCooldown > 0f ? $"RB:{(int)MathF.Ceiling(h.RightAssistCooldown)}" : $"RB:{h.RightAssistHero.ToString()[..2].ToUpperInvariant()}";
+            Color lbColor = h.LeftAssistCooldown > 0f ? new Color(130, 140, 155) : new Color(190, 245, 255);
+            Color rbColor = h.RightAssistCooldown > 0f ? new Color(130, 140, 155) : new Color(190, 245, 255);
+            PixelFont.DrawString(sb, _pixel, lbText, new Vector2(cardX + 72, cardY + 12), lbColor, 1);
+            PixelFont.DrawString(sb, _pixel, rbText, new Vector2(cardX + 72, cardY + 21), rbColor, 1);
+        }
+
+        // Top-right: Boss HP + Stagger ("ZWARCIE") + Phase banner
+        if (session.Boss is { IsAlive: true } boss)
+        {
+            const int bx = 264;
+            const int by = 6;
+            const int bw = 208;
+            sb.Draw(_pixel, new Rectangle(bx, by, bw, 32), new Color(12, 14, 24, 210));
+            Color phaseColor = boss.Phase == OmnikMode.Connected
+                ? new Color(255, 182, 38)
+                : new Color(255, 72, 72);
+            sb.Draw(_pixel, new Rectangle(bx, by, bw, 1), phaseColor);
+
+            string phaseLabel = boss.Phase == OmnikMode.Connected
+                ? "CONNECTED"
+                : $"AUTOPILOT {boss.AutopilotTimer:0.0}S";
+            PixelFont.DrawString(sb, _pixel, "VEKTOR", new Vector2(bx + 5, by + 3), Color.White, 1);
+            PixelFont.DrawStringRight(sb, _pixel, phaseLabel, new Vector2(bx + bw - 5, by + 3), phaseColor, 1);
+
+            DrawBar(sb, bx + 5, by + 13, bw - 10, 5, boss.Hp / boss.MaxHp, new Color(220, 58, 72));
+            PixelFont.DrawString(sb, _pixel, "ZWARCIE", new Vector2(bx + 5, by + 21), new Color(255, 215, 100), 1);
+            DrawBar(sb, bx + 52, by + 22, bw - 57, 4, boss.Stagger / boss.MaxStagger, new Color(255, 215, 90));
+        }
+
+        // Bottom-left: M.I.M.I.R. ("Mimor") glass-tube cat hologram portrait + dry radio dialogue box
+        if (!string.IsNullOrWhiteSpace(session.MimorRadioMessage) && session.MimorRadioTimer > 0f)
+        {
+            DrawMimorRadioBox(sb, session.MimorRadioMessage);
+        }
+
+        // Victory / Defeat Banner
+        if (session.IsVictory || session.IsDefeat)
+        {
+            sb.Draw(_pixel, new Rectangle(110, 108, 260, 46), new Color(8, 12, 22, 230));
+            Color border = session.IsVictory ? new Color(90, 245, 170) : new Color(255, 75, 75);
+            sb.Draw(_pixel, new Rectangle(110, 108, 260, 2), border);
+            sb.Draw(_pixel, new Rectangle(110, 152, 260, 2), border);
+            string banner = session.IsVictory ? "SECTOR CLEARED" : "SQUAD DOWN";
+            PixelFont.DrawStringCentered(sb, _pixel, banner, new Vector2(240, 126), border, 2);
+            PixelFont.DrawStringCentered(sb, _pixel, "M.I.M.I.R. STANDING BY", new Vector2(240, 142), Color.LightGray, 1);
+        }
+    }
+
+    private void DrawMimorRadioBox(SpriteBatch sb, string message)
+    {
+        const int boxX = 8;
+        const int boxY = 224;
+        const int boxW = 464;
+        const int boxH = 38;
+
+        sb.Draw(_pixel, new Rectangle(boxX, boxY, boxW, boxH), new Color(10, 16, 26, 224));
+        sb.Draw(_pixel, new Rectangle(boxX, boxY, boxW, 1), new Color(110, 235, 175));
+        sb.Draw(_pixel, new Rectangle(boxX, boxY + boxH - 1, boxW, 1), new Color(64, 130, 104));
+
+        // Glass-tube cooling frame (copper + frosted glass + cat hologram)
+        const int tubeX = boxX + 6;
+        const int tubeY = boxY + 4;
+        sb.Draw(_pixel, new Rectangle(tubeX, tubeY, 26, 30), new Color(148, 92, 54)); // copper frame
+        sb.Draw(_pixel, new Rectangle(tubeX + 2, tubeY + 2, 22, 26), new Color(20, 42, 52)); // frosted glass interior
+        sb.Draw(_pixel, new Rectangle(tubeX + 3, tubeY + 3, 2, 24), new Color(140, 220, 210, 80)); // glass highlight
+
+        // Cat hologram (black & white cat, asymmetric white nose mark, black chin patch, light-green eyes)
+        int bob = (int)MathF.Round(MathF.Sin(_animTime * 3.5f));
+        int catX = tubeX + 6;
+        int catY = tubeY + 8 + bob;
+        // Ears
+        sb.Draw(_pixel, new Rectangle(catX + 1, catY, 3, 3), new Color(28, 30, 36));
+        sb.Draw(_pixel, new Rectangle(catX + 10, catY, 3, 3), new Color(28, 30, 36));
+        // Head
+        sb.Draw(_pixel, new Rectangle(catX + 1, catY + 3, 12, 10), new Color(30, 32, 38));
+        // White muzzle + asymmetric white nose mark
+        sb.Draw(_pixel, new Rectangle(catX + 4, catY + 8, 6, 4), new Color(236, 242, 245));
+        sb.Draw(_pixel, new Rectangle(catX + 5, catY + 6, 3, 2), new Color(236, 242, 245));
+        // Black chin patch
+        sb.Draw(_pixel, new Rectangle(catX + 6, catY + 12, 3, 2), new Color(20, 22, 26));
+        // Cool light-green eyes
+        sb.Draw(_pixel, new Rectangle(catX + 3, catY + 6, 2, 2), new Color(132, 255, 178));
+        sb.Draw(_pixel, new Rectangle(catX + 9, catY + 6, 2, 2), new Color(132, 255, 178));
+
+        // Radio text
+        PixelFont.DrawString(sb, _pixel, "M.I.M.I.R. // SVALBARD", new Vector2(boxX + 38, boxY + 5), new Color(132, 255, 178), 1);
+        string trimmed = message.Length > 68 ? message[..65] + "..." : message;
+        PixelFont.DrawString(sb, _pixel, trimmed, new Vector2(boxX + 38, boxY + 17), new Color(230, 238, 245), 1);
+    }
+
+    private void DrawBar(SpriteBatch sb, int x, int y, int width, int height, float ratio, Color fill)
+    {
+        sb.Draw(_pixel, new Rectangle(x, y, width, height), new Color(24, 28, 38));
+        int fillW = (int)MathF.Round(width * Math.Clamp(ratio, 0f, 1f));
+        if (fillW > 0)
+        {
+            sb.Draw(_pixel, new Rectangle(x, y, fillW, height), fill);
+        }
+    }
+
+    private static Color GetPlayerColor(int playerIndex) => playerIndex switch
+    {
+        0 => new Color(64, 228, 255),
+        1 => new Color(255, 182, 56),
+        2 => new Color(255, 102, 102),
+        _ => new Color(110, 245, 145)
+    };
+
+    private static Color GetElementColor(ElementType element) => element switch
+    {
+        ElementType.Water => new Color(72, 224, 255),
+        ElementType.Fire => new Color(255, 108, 56),
+        ElementType.Earth => new Color(180, 205, 88),
+        ElementType.Air => new Color(220, 245, 255),
+        ElementType.Electricity => new Color(255, 214, 82),
+        _ => Color.White
+    };
+
+    private static Color GetHeroColor(HeroId heroId) => heroId switch
+    {
+        HeroId.Kael => new Color(72, 224, 255),
+        HeroId.Fia => new Color(255, 108, 56),
+        HeroId.Erda => new Color(180, 205, 88),
+        HeroId.Vind => new Color(220, 245, 255),
+        HeroId.Volt => new Color(255, 214, 82),
+        _ => Color.White
+    };
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _pixel.Dispose();
+    }
+}
