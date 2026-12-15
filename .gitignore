@@ -34,7 +34,20 @@ Thumbs.db
 *.swp
 *.swo
 *~
+*.tmp
+*.bak
 .vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json
 !.vscode/launch.json
+
+## Secrets & Local Environment
+.env
+.env.*
+
+## LDtk Backups
+Content/Maps/**/backups/
+*.ldtk.bak
+
+## Local Design Docs (kept locally / in personal wiki)
+gifteds_game_design_document_gdd.md
