@@ -13,6 +13,7 @@ namespace Gifteds.Core;
 public enum GameScreen
 {
     MainMenu,
+    HeroSelect,
     Settings,
     Playing,
     Paused
@@ -22,7 +23,8 @@ public sealed class GiftedsGame : Game
 {
     private const int MainMenuItemCount = 3; // START GAME, PRACTICE, SETTINGS
     private const int PauseMenuItemCount = 2; // RESUME, MAIN MENU
-    private static readonly HeroId[] PlayableRoster = [HeroId.Kael, HeroId.Magma, HeroId.Volt];
+    private const int HeroGridSlots = 5; // 0: Kael, 1: Volt, 2: Magma, 3: Locked (Erda), 4: Locked (Vind)
+    private static readonly HeroId?[] RosterSlots = [HeroId.Kael, HeroId.Volt, HeroId.Magma, null, null];
 
     private readonly GraphicsDeviceManager _graphics;
     private readonly List<Vector2> _heroPositions = new(4);
@@ -41,6 +43,7 @@ public sealed class GiftedsGame : Game
     private GameScreen _screen = GameScreen.MainMenu;
     private int _menuIndex;
     private int _heroIndex;
+    private bool _pendingPractice;
     private int _pauseIndex;
 
     public GiftedsGame()
@@ -79,9 +82,8 @@ public sealed class GiftedsGame : Game
         _renderer = new GameRenderer(GraphicsDevice);
     }
 
-    private void StartRun(bool isPractice)
+    private void StartRun(bool isPractice, HeroId selectedHero)
     {
-        HeroId selectedHero = PlayableRoster[_heroIndex];
         if (isPractice)
         {
             _map = TileMap.CreatePracticeArena();
@@ -157,28 +159,50 @@ public sealed class GiftedsGame : Game
                 {
                     _menuIndex = (_menuIndex + 1) % MainMenuItemCount;
                 }
-                else if (leftPressed)
-                {
-                    _heroIndex = (_heroIndex - 1 + PlayableRoster.Length) % PlayableRoster.Length;
-                }
-                else if (rightPressed)
-                {
-                    _heroIndex = (_heroIndex + 1) % PlayableRoster.Length;
-                }
                 else if (confirmPressed)
                 {
                     switch (_menuIndex)
                     {
                         case 0:
-                            StartRun(isPractice: false);
+                            _pendingPractice = false;
+                            _screen = GameScreen.HeroSelect;
                             break;
                         case 1:
-                            StartRun(isPractice: true);
+                            _pendingPractice = true;
+                            _screen = GameScreen.HeroSelect;
                             break;
                         case 2:
                             _screen = GameScreen.Settings;
                             break;
                     }
+                }
+                break;
+
+            case GameScreen.HeroSelect:
+                _renderer.UpdateMenu(frameDt);
+                if (leftPressed)
+                {
+                    _heroIndex = (_heroIndex - 1 + HeroGridSlots) % HeroGridSlots;
+                }
+                else if (rightPressed)
+                {
+                    _heroIndex = (_heroIndex + 1) % HeroGridSlots;
+                }
+                else if (upPressed || downPressed)
+                {
+                    int col = _heroIndex % 3;
+                    int row = _heroIndex / 3;
+                    int nextRow = 1 - row;
+                    int candidate = nextRow * 3 + col;
+                    _heroIndex = candidate < HeroGridSlots ? candidate : HeroGridSlots - 1;
+                }
+                else if (backPressed)
+                {
+                    _screen = GameScreen.MainMenu;
+                }
+                else if (confirmPressed && RosterSlots[_heroIndex] is HeroId chosenHero)
+                {
+                    StartRun(_pendingPractice, chosenHero);
                 }
                 break;
 
@@ -290,11 +314,15 @@ public sealed class GiftedsGame : Game
         switch (_screen)
         {
             case GameScreen.MainMenu:
-                _renderer.DrawMainMenu(_spriteBatch, _menuIndex, showSettings: false, selectedHero: PlayableRoster[_heroIndex]);
+                _renderer.DrawMainMenu(_spriteBatch, _menuIndex, showSettings: false);
+                break;
+
+            case GameScreen.HeroSelect:
+                _renderer.DrawHeroSelect(_spriteBatch, _heroIndex, _pendingPractice, p2Active: _input.ActivePlayerCount >= 2);
                 break;
 
             case GameScreen.Settings:
-                _renderer.DrawMainMenu(_spriteBatch, _menuIndex, showSettings: true, selectedHero: PlayableRoster[_heroIndex]);
+                _renderer.DrawMainMenu(_spriteBatch, _menuIndex, showSettings: true);
                 break;
 
             case GameScreen.Playing:
