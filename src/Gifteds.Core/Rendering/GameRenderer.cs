@@ -131,7 +131,7 @@ public sealed class GameRenderer : IDisposable
         _animTime += dt;
     }
 
-    public void DrawMainMenu(SpriteBatch spriteBatch, int selectedIndex, bool showSettings, HeroId selectedHero = HeroId.Kael)
+    public void DrawMainMenu(SpriteBatch spriteBatch, int selectedIndex, bool showSettings)
     {
         const int w = GameConstants.VirtualWidth;
         const int h = GameConstants.VirtualHeight;
@@ -175,11 +175,11 @@ public sealed class GameRenderer : IDisposable
 
         // 5. Menu buttons (START GAME, PRACTICE, SETTINGS) using menu_btn_selected / menu_btn_normal
         string[] items = ["START GAME", "PRACTICE", "SETTINGS"];
-        int startY = 98;
-        int spacing = 40;
-        const int btnW = 160;
-        const int btnHSelected = 36;
-        const int btnHNormal = 32;
+        int startY = 106;
+        int spacing = 44;
+        const int btnW = 164;
+        const int btnHSelected = 40;
+        const int btnHNormal = 36;
 
         bool hasSelectedTex = _sprites.TryGetValue("menu_btn_selected", out SpriteStrip selectedBtn);
         bool hasNormalTex = _sprites.TryGetValue("menu_btn_normal", out SpriteStrip normalBtn);
@@ -210,35 +210,6 @@ public sealed class GameRenderer : IDisposable
             PixelFont.DrawStringCentered(spriteBatch, _pixel, items[i], new Vector2(logoCenterX, textY), textColor, 2);
         }
 
-        // 5b. Active Hero Roster Selector (< KAEL / MAGMA / VOLT >) with live sprite preview
-        int heroBoxW = 160;
-        int heroBoxH = 38;
-        int heroBoxX = logoCenterX - heroBoxW / 2;
-        int heroBoxY = 206;
-        Color heroAccent = GetHeroColor(selectedHero);
-        spriteBatch.Draw(_pixel, new Rectangle(heroBoxX, heroBoxY, heroBoxW, heroBoxH), new Color(14, 22, 34, 215));
-        DrawBracketCorners(spriteBatch, heroBoxX, heroBoxY, heroBoxW, heroBoxH, heroAccent * 0.85f);
-
-        string heroKey = selectedHero.ToString().ToLowerInvariant();
-        if (_sprites.TryGetValue($"{heroKey}_idle", out SpriteStrip previewStrip)
-            || _sprites.TryGetValue($"{heroKey}_run", out previewStrip))
-        {
-            int pFrame = (int)(_animTime * 4f) % previewStrip.FrameCount;
-            var pSrc = new Rectangle(pFrame * previewStrip.FrameWidth, 0, previewStrip.FrameWidth, previewStrip.FrameHeight);
-            spriteBatch.Draw(previewStrip.Texture, new Rectangle(heroBoxX + 6, heroBoxY + 2, 34, 34), pSrc, Color.White);
-        }
-
-        string heroLabel = selectedHero.ToString().ToUpperInvariant();
-        string heroElem = selectedHero switch
-        {
-            HeroId.Kael => "WATER",
-            HeroId.Magma => "FIRE",
-            HeroId.Volt => "ELECTRICITY",
-            _ => "GIFTED"
-        };
-        PixelFont.DrawStringCentered(spriteBatch, _pixel, $"< {heroLabel} >", new Vector2(heroBoxX + 100, heroBoxY + 10), heroAccent, 1);
-        PixelFont.DrawStringCentered(spriteBatch, _pixel, heroElem, new Vector2(heroBoxX + 100, heroBoxY + 23), new Color(168, 186, 200), 1);
-
         // 6. Settings placeholder modal
         if (showSettings)
         {
@@ -261,10 +232,242 @@ public sealed class GameRenderer : IDisposable
         int fy = h - footerH;
         spriteBatch.Draw(_pixel, new Rectangle(0, fy, w, footerH), new Color(8, 12, 18, 224));
         spriteBatch.Draw(_pixel, new Rectangle(0, fy, w, 1), new Color(72, 108, 128, 140));
-        PixelFont.DrawString(spriteBatch, _pixel, "[A] SELECT  [B] BACK  [< >] HERO", new Vector2(10, fy + 5), new Color(172, 192, 206), 1);
+        PixelFont.DrawString(spriteBatch, _pixel, "[A] SELECT   [B] BACK", new Vector2(10, fy + 5), new Color(172, 192, 206), 1);
         PixelFont.DrawStringRight(spriteBatch, _pixel, "V0.1", new Vector2(w - 10, fy + 5), new Color(148, 170, 186), 1);
 
         spriteBatch.End();
+    }
+
+    public void DrawHeroSelect(SpriteBatch spriteBatch, int selectedSlot, bool isPractice, bool p2Active)
+    {
+        const int w = GameConstants.VirtualWidth;
+        const int h = GameConstants.VirtualHeight;
+        const int footerH = 16;
+
+        spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
+
+        // 1. Darkened Svalbard bunker background
+        if (_sprites.TryGetValue("menu_bg", out SpriteStrip bg))
+        {
+            spriteBatch.Draw(bg.Texture, new Rectangle(0, 0, w, h), Color.White);
+        }
+        else
+        {
+            spriteBatch.Draw(_pixel, new Rectangle(0, 0, w, h), new Color(14, 20, 30));
+        }
+        spriteBatch.Draw(_pixel, new Rectangle(0, 0, w, h - footerH), new Color(10, 16, 26, 178));
+
+        // 2. Top header: SELECT HERO + [P1] [P2] badge
+        PixelFont.DrawString(spriteBatch, _pixel, "SELECT HERO", new Vector2(17, 15), new Color(10, 16, 24), 2);
+        PixelFont.DrawString(spriteBatch, _pixel, "SELECT HERO", new Vector2(16, 14), new Color(218, 236, 248), 2);
+        if (isPractice)
+        {
+            PixelFont.DrawString(spriteBatch, _pixel, "PRACTICE RANGE", new Vector2(164, 19), new Color(110, 232, 255), 1);
+        }
+
+        // Top-right [P1] [P2] PRESS START badge
+        int pBadgeX = w - 134;
+        int pBadgeY = 12;
+        DrawRivetedPanel(spriteBatch, pBadgeX, pBadgeY, 120, 18);
+        PixelFont.DrawString(spriteBatch, _pixel, "[P1]", new Vector2(pBadgeX + 6, pBadgeY + 6), new Color(92, 236, 255), 1);
+        Color p2Color = p2Active ? new Color(255, 194, 72) : new Color(128, 144, 158);
+        string p2Text = p2Active ? "[P2] READY" : "[P2] PRESS F2";
+        PixelFont.DrawString(spriteBatch, _pixel, p2Text, new Vector2(pBadgeX + 36, pBadgeY + 6), p2Color, 1);
+
+        // 3. Left roster grid panel (3 columns x 2 rows)
+        const int gridPanelX = 16;
+        const int gridPanelY = 48;
+        const int gridPanelW = 224;
+        const int gridPanelH = 194;
+        DrawRivetedPanel(spriteBatch, gridPanelX, gridPanelY, gridPanelW, gridPanelH);
+
+        (HeroId? heroId, string name, string portraitKey, Color accent)[] slots =
+        [
+            (HeroId.Kael,  "KAEL",   "portrait_kael",  new Color(72, 224, 255)),
+            (HeroId.Volt,  "VOLT",   "portrait_volt",  new Color(92, 236, 255)),
+            (HeroId.Magma, "MAGMA",  "portrait_magma", new Color(255, 128, 48)),
+            (null,         "LOCKED", "",               new Color(96, 110, 124)),
+            (null,         "LOCKED", "",               new Color(96, 110, 124))
+        ];
+
+        const int cardW = 62;
+        const int cardH = 82;
+        const int gapX = 9;
+        const int gapY = 10;
+        const int startX = gridPanelX + 10;
+        const int startY = gridPanelY + 10;
+
+        for (int idx = 0; idx < 6; idx++)
+        {
+            int col = idx % 3;
+            int row = idx / 3;
+            int cx = startX + col * (cardW + gapX);
+            int cy = startY + row * (cardH + gapY);
+
+            if (idx == 5)
+            {
+                // Slot 6: industrial perforated metal vent matching mockup
+                spriteBatch.Draw(_pixel, new Rectangle(cx, cy, cardW, cardH), new Color(18, 24, 32));
+                DrawBoxOutline(spriteBatch, cx, cy, cardW, cardH, new Color(56, 68, 82));
+                for (int gy = cy + 6; gy < cy + cardH - 5; gy += 6)
+                {
+                    for (int gx = cx + 6; gx < cx + cardW - 5; gx += 6)
+                    {
+                        spriteBatch.Draw(_pixel, new Rectangle(gx, gy, 3, 3), new Color(10, 14, 20));
+                    }
+                }
+                continue;
+            }
+
+            var slot = slots[idx];
+            bool isSelected = idx == selectedSlot;
+            bool isLocked = slot.heroId is null;
+
+            // Card background
+            spriteBatch.Draw(_pixel, new Rectangle(cx, cy, cardW, cardH), isLocked ? new Color(18, 24, 34) : new Color(22, 34, 48));
+            // Portrait area (top 64px)
+            int portAreaH = 64;
+            if (!isLocked && _sprites.TryGetValue(slot.portraitKey, out SpriteStrip pTex))
+            {
+                spriteBatch.Draw(pTex.Texture, new Rectangle(cx + 2, cy + 2, cardW - 4, portAreaH - 2), Color.White);
+            }
+            else
+            {
+                // Locked silhouette + ?
+                spriteBatch.Draw(_pixel, new Rectangle(cx + 20, cy + 12, 22, 22), new Color(12, 16, 24));
+                spriteBatch.Draw(_pixel, new Rectangle(cx + 12, cy + 34, 38, 28), new Color(12, 16, 24));
+                PixelFont.DrawStringCentered(spriteBatch, _pixel, "?", new Vector2(cx + cardW / 2, cy + 22), new Color(120, 136, 152), 2);
+            }
+
+            // Name bar at bottom of card
+            int barY = cy + portAreaH;
+            int barH = cardH - portAreaH;
+            Color barFill = isSelected
+                ? new Color(24, 72, 92)
+                : slot.heroId == HeroId.Magma
+                    ? new Color(54, 34, 26)
+                    : new Color(26, 36, 48);
+            spriteBatch.Draw(_pixel, new Rectangle(cx + 1, barY, cardW - 2, barH - 1), barFill);
+            spriteBatch.Draw(_pixel, new Rectangle(cx + 1, barY, cardW - 2, 1), isSelected ? new Color(92, 236, 255) : slot.accent * 0.7f);
+
+            Color nameColor = isSelected ? new Color(156, 248, 255) : isLocked ? new Color(118, 132, 146) : new Color(210, 224, 236);
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, slot.name, new Vector2(cx + cardW / 2, barY + 5), nameColor, 1);
+
+            // Card border + [P1] selection brackets
+            Color borderColor = isSelected ? new Color(92, 236, 255) : slot.accent * 0.75f;
+            DrawBoxOutline(spriteBatch, cx, cy, cardW, cardH, borderColor);
+            if (isSelected)
+            {
+                DrawBracketCorners(spriteBatch, cx - 3, cy - 3, cardW + 6, cardH + 6, new Color(92, 236, 255));
+                spriteBatch.Draw(_pixel, new Rectangle(cx + 3, cy - 5, 22, 9), new Color(14, 24, 36));
+                PixelFont.DrawString(spriteBatch, _pixel, "[P1]", new Vector2(cx + 4, cy - 4), new Color(118, 246, 255), 1);
+            }
+        }
+
+        // 4. Right detail showcase panel
+        const int detailX = 304;
+        const int detailY = 44;
+        const int detailW = 160;
+        const int detailH = 198;
+        DrawRivetedPanel(spriteBatch, detailX, detailY, detailW, detailH);
+
+        var activeSlot = slots[Math.Clamp(selectedSlot, 0, slots.Length - 1)];
+        int previewBoxX = detailX + 8;
+        int previewBoxY = detailY + 8;
+        int previewBoxW = detailW - 16;
+        int previewBoxH = 84;
+        spriteBatch.Draw(_pixel, new Rectangle(previewBoxX, previewBoxY, previewBoxW, previewBoxH), new Color(18, 28, 40));
+        DrawBoxOutline(spriteBatch, previewBoxX, previewBoxY, previewBoxW, previewBoxH, new Color(56, 74, 92));
+
+        if (activeSlot.heroId is HeroId hero)
+        {
+            if (_sprites.TryGetValue(activeSlot.portraitKey, out SpriteStrip bigPortrait))
+            {
+                const int pSize = 82;
+                spriteBatch.Draw(
+                    bigPortrait.Texture,
+                    new Rectangle(previewBoxX + (previewBoxW - pSize) / 2, previewBoxY + previewBoxH - pSize, pSize, pSize),
+                    Color.White);
+            }
+
+            (string elementLabel, int hpBars, int mpBars, int spdBars, string s1, string s2, string s3) = hero switch
+            {
+                HeroId.Kael => ("WATER", 8, 8, 7, "HYDRO-CUT (PIERCE/CUT)", "WAVE DASH (I-FRAMES)", "TIDAL WAVE (ULTIMATE)"),
+                HeroId.Volt => ("ELECTRICITY", 7, 9, 7, "DRAIN (HP/MP LEECH)", "FADE (DASH / INVULN)", "OVERLOAD (ULTIMATE EMP)"),
+                HeroId.Magma => ("FIRE", 6, 8, 9, "MAGMA SPARK (BURN)", "HEAT DASH (ASH TRAIL)", "INFERNO (ULTIMATE)"),
+                _ => ("GIFTED", 7, 7, 7, "PRIMARY", "DASH", "ULTIMATE")
+            };
+
+            int infoX = detailX + 10;
+            int infoY = previewBoxY + previewBoxH + 6;
+            PixelFont.DrawString(spriteBatch, _pixel, activeSlot.name, new Vector2(infoX, infoY), activeSlot.accent, 2);
+            PixelFont.DrawString(spriteBatch, _pixel, $"ELEMENT: {elementLabel}", new Vector2(infoX, infoY + 16), new Color(186, 206, 222), 1);
+
+            DrawStatBarRow(spriteBatch, infoX, infoY + 29, "HP", hpBars, new Color(92, 228, 108));
+            DrawStatBarRow(spriteBatch, infoX, infoY + 39, "MP", mpBars, new Color(76, 214, 255));
+            DrawStatBarRow(spriteBatch, infoX, infoY + 49, "SPD", spdBars, new Color(255, 206, 68));
+
+            PixelFont.DrawString(spriteBatch, _pixel, "SKILLS:", new Vector2(infoX, infoY + 63), new Color(176, 194, 210), 1);
+            PixelFont.DrawString(spriteBatch, _pixel, $"- {s1}", new Vector2(infoX, infoY + 73), new Color(216, 228, 238), 1);
+            PixelFont.DrawString(spriteBatch, _pixel, $"- {s2}", new Vector2(infoX, infoY + 82), new Color(216, 228, 238), 1);
+            PixelFont.DrawString(spriteBatch, _pixel, $"- {s3}", new Vector2(infoX, infoY + 91), new Color(216, 228, 238), 1);
+        }
+        else
+        {
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, "?", new Vector2(previewBoxX + previewBoxW / 2, previewBoxY + 32), new Color(120, 136, 152), 3);
+            int infoX = detailX + 10;
+            int infoY = previewBoxY + previewBoxH + 10;
+            PixelFont.DrawString(spriteBatch, _pixel, "LOCKED", new Vector2(infoX, infoY), new Color(138, 152, 166), 2);
+            string lockedHint = selectedSlot == 3 ? "RESCUE ERDA IN ALPS" : "RESCUE VIND IN LAPLAND";
+            PixelFont.DrawString(spriteBatch, _pixel, lockedHint, new Vector2(infoX, infoY + 22), new Color(156, 172, 188), 1);
+            PixelFont.DrawString(spriteBatch, _pixel, "COMING SOON", new Vector2(infoX, infoY + 36), new Color(110, 126, 142), 1);
+        }
+
+        // 5. Bottom footer bar
+        int fy = h - footerH;
+        spriteBatch.Draw(_pixel, new Rectangle(0, fy, w, footerH), new Color(8, 12, 18, 228));
+        spriteBatch.Draw(_pixel, new Rectangle(0, fy, w, 1), new Color(72, 108, 128, 140));
+        PixelFont.DrawString(spriteBatch, _pixel, "[A] CONFIRM   [B] BACK   [F2] P2", new Vector2(10, fy + 5), new Color(172, 192, 206), 1);
+        PixelFont.DrawStringRight(spriteBatch, _pixel, "V0.1", new Vector2(w - 10, fy + 5), new Color(148, 170, 186), 1);
+
+        spriteBatch.End();
+    }
+
+    private void DrawRivetedPanel(SpriteBatch sb, int x, int y, int w, int h)
+    {
+        sb.Draw(_pixel, new Rectangle(x, y, w, h), new Color(24, 34, 46, 238));
+        DrawBoxOutline(sb, x, y, w, h, new Color(78, 94, 112));
+        DrawBoxOutline(sb, x + 1, y + 1, w - 2, h - 2, new Color(14, 20, 28));
+        // Corner rivets
+        Color rivet = new Color(112, 130, 148);
+        sb.Draw(_pixel, new Rectangle(x + 3, y + 3, 2, 2), rivet);
+        sb.Draw(_pixel, new Rectangle(x + w - 5, y + 3, 2, 2), rivet);
+        sb.Draw(_pixel, new Rectangle(x + 3, y + h - 5, 2, 2), rivet);
+        sb.Draw(_pixel, new Rectangle(x + w - 5, y + h - 5, 2, 2), rivet);
+    }
+
+    private void DrawBoxOutline(SpriteBatch sb, int x, int y, int w, int h, Color color)
+    {
+        sb.Draw(_pixel, new Rectangle(x, y, w, 1), color);
+        sb.Draw(_pixel, new Rectangle(x, y + h - 1, w, 1), color);
+        sb.Draw(_pixel, new Rectangle(x, y, 1, h), color);
+        sb.Draw(_pixel, new Rectangle(x + w - 1, y, 1, h), color);
+    }
+
+    private void DrawStatBarRow(SpriteBatch sb, int x, int y, string label, int filledBlocks, Color fillColor)
+    {
+        PixelFont.DrawString(sb, _pixel, label, new Vector2(x, y), new Color(188, 204, 218), 1);
+        int barStartX = x + 28;
+        for (int b = 0; b < 10; b++)
+        {
+            int bx = barStartX + b * 7;
+            bool filled = b < filledBlocks;
+            sb.Draw(_pixel, new Rectangle(bx, y, 5, 6), filled ? fillColor : new Color(36, 46, 58));
+            if (!filled)
+            {
+                DrawBoxOutline(sb, bx, y, 5, 6, new Color(72, 86, 102));
+            }
+        }
     }
 
     private void DrawMenuMimorTube(SpriteBatch sb)
