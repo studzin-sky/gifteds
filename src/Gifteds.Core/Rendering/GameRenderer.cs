@@ -81,7 +81,11 @@ public sealed class GameRenderer : IDisposable
         bool isRunFallback = false;
         if (!_sprites.TryGetValue($"{heroKey}_{preferredAnim}", out strip))
         {
-            if (!_sprites.TryGetValue($"{heroKey}_idle", out strip))
+            if (preferredAnim == "drain" && _sprites.TryGetValue($"{heroKey}_attack", out strip))
+            {
+                // Use attack/channeling strip when dedicated drain strip is not present
+            }
+            else if (!_sprites.TryGetValue($"{heroKey}_idle", out strip))
             {
                 if (!_sprites.TryGetValue($"{heroKey}_run", out strip))
                     return false;
