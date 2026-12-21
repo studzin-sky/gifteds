@@ -1,3 +1,6 @@
+using Gifteds.Core.Common;
+using Gifteds.Core.Entities;
+using Gifteds.Core.Input;
 using Gifteds.Core.Physics;
 using Gifteds.Core.World;
 using Microsoft.Xna.Framework;
@@ -98,5 +101,35 @@ public sealed class PhysicsSolverTests
         Assert.True(body.IsGrounded);
         Assert.False(body.IsOnOneWay);
         Assert.Equal(160f - 22f, body.Position.Y, precision: 2);
+    }
+
+    [Fact]
+    public void Hero_PressingDownOnOneWayPlatform_DropsThroughToFloorBelow()
+    {
+        TileMap map = CreateTestMap();
+        var hero = new HeroEntity(0, HeroId.Kael, new Vector2(120f, 112f - 30f));
+
+        // Land on one-way platform at y=112
+        for (int i = 0; i < 45; i++)
+        {
+            hero.StepMovement(PlayerInputState.Empty, map, 1f / 60f);
+        }
+
+        Assert.True(hero.Body.IsGrounded);
+        Assert.True(hero.Body.IsOnOneWay);
+
+        // Press Down (S / D-Pad Down) without even pressing Jump
+        var pressDown = PlayerInputState.Empty with { MoveY = 1f };
+        hero.StepMovement(pressDown, map, 1f / 60f);
+
+        for (int i = 0; i < 45; i++)
+        {
+            hero.StepMovement(PlayerInputState.Empty, map, 1f / 60f);
+        }
+
+        // Should have dropped cleanly to the solid floor at y=160
+        Assert.True(hero.Body.IsGrounded);
+        Assert.False(hero.Body.IsOnOneWay);
+        Assert.Equal(160f - hero.Body.Size.Y, hero.Body.Position.Y, precision: 2);
     }
 }
