@@ -1,6 +1,6 @@
 {
-  "frameWidth": 64,
-  "frameHeight": 64,
+  "frameWidth": 96,
+  "frameHeight": 96,
   "frameCount": 4,
   "align": "bottom-center",
   "frames": [
@@ -9,32 +9,32 @@
       "index": 0,
       "x": 0,
       "y": 0,
-      "width": 64,
-      "height": 64
+      "width": 96,
+      "height": 96
     },
     {
       "name": "vektor_idle_raw_1",
       "index": 1,
-      "x": 64,
+      "x": 96,
       "y": 0,
-      "width": 64,
-      "height": 64
+      "width": 96,
+      "height": 96
     },
     {
       "name": "vektor_idle_raw_2",
       "index": 2,
-      "x": 128,
+      "x": 192,
       "y": 0,
-      "width": 64,
-      "height": 64
+      "width": 96,
+      "height": 96
     },
     {
       "name": "vektor_idle_raw_3",
       "index": 3,
-      "x": 192,
+      "x": 288,
       "y": 0,
-      "width": 64,
-      "height": 64
+      "width": 96,
+      "height": 96
     }
   ]
 }

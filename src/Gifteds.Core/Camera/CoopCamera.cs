@@ -10,8 +10,9 @@ namespace Gifteds.Core.Camera;
 /// </summary>
 public sealed class CoopCamera
 {
-    public const float MinZoom = 0.75f;
-    public const float MaxZoom = 1.15f;
+    public const float BaseZoom = 2.0f;
+    public const float MinZoom = 1.5f;
+    public const float MaxZoom = 2.3f;
 
     private const float FollowSpeed = 8.0f;
     private const float ZoomSpeed = 4.5f;
@@ -22,8 +23,10 @@ public sealed class CoopCamera
 
     private Vector2 _shakeOffset;
 
-    public Vector2 Position { get; private set; } = new(GameConstants.VirtualWidth * 0.5f, GameConstants.VirtualHeight * 0.5f);
-    public float Zoom { get; private set; } = 1.0f;
+    public Vector2 Position { get; private set; } = new(
+        GameConstants.VirtualWidth * 0.5f / BaseZoom,
+        GameConstants.VirtualHeight * 0.5f / BaseZoom);
+    public float Zoom { get; private set; } = BaseZoom;
     public float ShakeIntensity { get; private set; }
 
     public void SnapTo(
@@ -61,7 +64,7 @@ public sealed class CoopCamera
         }
 
         Vector2 targetPos = Position;
-        float targetZoom = 1.05f;
+        float targetZoom = BaseZoom;
 
         if (playerPositions.Count > 0)
         {
@@ -117,9 +120,10 @@ public sealed class CoopCamera
         int virtualWidth = GameConstants.VirtualWidth,
         int virtualHeight = GameConstants.VirtualHeight)
     {
-        return Matrix.CreateTranslation(-Position.X + _shakeOffset.X, -Position.Y + _shakeOffset.Y, 0f)
-             * Matrix.CreateScale(Zoom, Zoom, 1f)
-             * Matrix.CreateTranslation(virtualWidth * 0.5f, virtualHeight * 0.5f, 0f);
+        float tx = MathF.Round((-Position.X + _shakeOffset.X) * Zoom + virtualWidth * 0.5f);
+        float ty = MathF.Round((-Position.Y + _shakeOffset.Y) * Zoom + virtualHeight * 0.5f);
+        return Matrix.CreateScale(Zoom, Zoom, 1f)
+             * Matrix.CreateTranslation(tx, ty, 0f);
     }
 
     public RectF GetVisibleBounds(

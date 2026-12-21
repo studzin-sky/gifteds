@@ -56,8 +56,8 @@ public sealed class GiftedsGame : Game
     {
         _graphics = new GraphicsDeviceManager(this)
         {
-            PreferredBackBufferWidth = GameConstants.VirtualWidth * 3,
-            PreferredBackBufferHeight = GameConstants.VirtualHeight * 3
+            PreferredBackBufferWidth = GameConstants.VirtualWidth * 2,
+            PreferredBackBufferHeight = GameConstants.VirtualHeight * 2
         };
 
         Content.RootDirectory = "Content";
