@@ -83,8 +83,8 @@ public readonly record struct RectF(float X, float Y, float Width, float Height)
 
 public static class GameConstants
 {
-    public const int VirtualWidth = 480;
-    public const int VirtualHeight = 270;
+    public const int VirtualWidth = 960;
+    public const int VirtualHeight = 540;
     public const int TileSize = 16;
     public const float FixedDeltaTime = 1f / 60f;
     public const float Gravity = 980f;

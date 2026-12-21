@@ -9,7 +9,7 @@ using Microsoft.Xna.Framework.Graphics;
 namespace Gifteds.Core.Rendering;
 
 /// <summary>
-/// 100% code-first MonoGame renderer for GIFTEDS (480x270 virtual resolution).
+/// 100% code-first MonoGame renderer for GIFTEDS (960x540 virtual resolution).
 /// Uses a runtime-generated 1x1 white pixel texture and <see cref="PixelFont"/> so
 /// DesktopGL and WindowsDX12 boot with zero .xnb Content Pipeline dependencies.
 /// </summary>
@@ -136,8 +136,8 @@ public sealed class GameRenderer : IDisposable
         }
 
         var src = new Rectangle(frameIndex * strip.FrameWidth, 0, strip.FrameWidth, strip.FrameHeight);
-        // Scale 64x64 pixel-art frame to 36x36 in 480x270 virtual space, anchored bottom-center to feet
-        const int drawSize = 36;
+        // Draw 64x64 pixel-art frame at 32x32 world units (x2.0 camera zoom = exact 64x64 virtual px = 1:1), anchored bottom-center to feet
+        const int drawSize = 32;
         var dest = new Rectangle(
             bounds.Center.X - drawSize / 2,
             bounds.Bottom - drawSize + 1,
@@ -177,34 +177,31 @@ public sealed class GameRenderer : IDisposable
         DrawMenuMimorTube(spriteBatch);
 
         // 3. Left dark translucent panel
-        const int panelW = 192;
-        const int footerH = 16;
+        const int panelW = 384;
+        const int footerH = 32;
         spriteBatch.Draw(_pixel, new Rectangle(0, 0, panelW, h - footerH), new Color(10, 14, 22, 180));
-        spriteBatch.Draw(_pixel, new Rectangle(panelW - 1, 0, 1, h - footerH), new Color(68, 112, 136, 90));
+        spriteBatch.Draw(_pixel, new Rectangle(panelW - 2, 0, 2, h - footerH), new Color(68, 112, 136, 90));
 
-        // 4. GIFTEDS banner graphic (from Content/Sprites/menu_logo.png)
+        // 4. GIFTEDS banner graphic (from Content/Sprites/menu_logo.png, exact 2x = 344x108)
         int logoCenterX = panelW / 2;
         if (_sprites.TryGetValue("menu_logo", out SpriteStrip logo))
         {
-            int lw = logo.Texture.Width;
-            int lh = logo.Texture.Height;
+            int lw = logo.Texture.Width * 2;
+            int lh = logo.Texture.Height * 2;
             spriteBatch.Draw(
                 logo.Texture,
-                new Rectangle(logoCenterX - lw / 2, 24, lw, lh),
+                new Rectangle(logoCenterX - lw / 2, 48, lw, lh),
                 Color.White);
         }
         else
         {
-            PixelFont.DrawStringCentered(spriteBatch, _pixel, "GIFTEDS", new Vector2(logoCenterX, 42), new Color(228, 242, 250), 3);
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, "GIFTEDS", new Vector2(logoCenterX, 84), new Color(228, 242, 250), 6);
         }
 
-        // 5. Menu buttons (START GAME, PRACTICE, SETTINGS) using menu_btn_selected / menu_btn_normal
+        // 5. Menu buttons (START GAME, PRACTICE, SETTINGS) using menu_btn_selected / menu_btn_normal at exact 2x (304x80 / 304x72)
         string[] items = ["START GAME", "PRACTICE", "SETTINGS"];
-        int startY = 106;
-        int spacing = 44;
-        const int btnW = 164;
-        const int btnHSelected = 40;
-        const int btnHNormal = 36;
+        int startY = 212;
+        int spacing = 88;
 
         bool hasSelectedTex = _sprites.TryGetValue("menu_btn_selected", out SpriteStrip selectedBtn);
         bool hasNormalTex = _sprites.TryGetValue("menu_btn_normal", out SpriteStrip normalBtn);
@@ -216,49 +213,53 @@ public sealed class GameRenderer : IDisposable
 
             if (isSelected && hasSelectedTex)
             {
+                int bw = selectedBtn.Texture.Width * 2;
+                int bh = selectedBtn.Texture.Height * 2;
                 spriteBatch.Draw(
                     selectedBtn.Texture,
-                    new Rectangle(logoCenterX - btnW / 2, centerY - btnHSelected / 2, btnW, btnHSelected),
+                    new Rectangle(logoCenterX - bw / 2, centerY - bh / 2, bw, bh),
                     Color.White);
             }
             else if (!isSelected && hasNormalTex)
             {
+                int bw = normalBtn.Texture.Width * 2;
+                int bh = normalBtn.Texture.Height * 2;
                 spriteBatch.Draw(
                     normalBtn.Texture,
-                    new Rectangle(logoCenterX - btnW / 2, centerY - btnHNormal / 2, btnW, btnHNormal),
+                    new Rectangle(logoCenterX - bw / 2, centerY - bh / 2, bw, bh),
                     Color.White);
             }
 
             Color textColor = isSelected ? new Color(110, 242, 255) : new Color(172, 188, 200);
-            int textY = centerY - PixelFont.LineHeight(2) / 2;
-            PixelFont.DrawStringCentered(spriteBatch, _pixel, items[i], new Vector2(logoCenterX, textY + 1), new Color(8, 12, 18), 2);
-            PixelFont.DrawStringCentered(spriteBatch, _pixel, items[i], new Vector2(logoCenterX, textY), textColor, 2);
+            int textY = centerY - PixelFont.LineHeight(4) / 2;
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, items[i], new Vector2(logoCenterX, textY + 2), new Color(8, 12, 18), 4);
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, items[i], new Vector2(logoCenterX, textY), textColor, 4);
         }
 
         // 6. Settings placeholder modal
         if (showSettings)
         {
             spriteBatch.Draw(_pixel, new Rectangle(0, 0, w, h - footerH), new Color(6, 10, 16, 165));
-            int modalW = 244;
-            int modalH = 112;
+            int modalW = 488;
+            int modalH = 224;
             int mx = (w - modalW) / 2;
             int my = (h - footerH - modalH) / 2;
             spriteBatch.Draw(_pixel, new Rectangle(mx, my, modalW, modalH), new Color(14, 22, 34, 242));
             DrawBracketCorners(spriteBatch, mx, my, modalW, modalH, new Color(76, 224, 255));
 
-            PixelFont.DrawStringCentered(spriteBatch, _pixel, "SETTINGS", new Vector2(w / 2, my + 12), new Color(76, 224, 255), 2);
-            spriteBatch.Draw(_pixel, new Rectangle(mx + 16, my + 30, modalW - 32, 1), new Color(64, 112, 136, 150));
-            PixelFont.DrawStringCentered(spriteBatch, _pixel, "AUDIO / VIDEO / CONTROLS", new Vector2(w / 2, my + 44), new Color(195, 212, 224), 1);
-            PixelFont.DrawStringCentered(spriteBatch, _pixel, "COMING SOON (PLACEHOLDER)", new Vector2(w / 2, my + 58), new Color(138, 162, 178), 1);
-            PixelFont.DrawStringCentered(spriteBatch, _pixel, "PRESS [B] OR [ESC] TO RETURN", new Vector2(w / 2, my + 86), new Color(255, 198, 86), 1);
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, "SETTINGS", new Vector2(w / 2, my + 24), new Color(76, 224, 255), 4);
+            spriteBatch.Draw(_pixel, new Rectangle(mx + 32, my + 60, modalW - 64, 2), new Color(64, 112, 136, 150));
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, "AUDIO / VIDEO / CONTROLS", new Vector2(w / 2, my + 88), new Color(195, 212, 224), 2);
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, "COMING SOON (PLACEHOLDER)", new Vector2(w / 2, my + 116), new Color(138, 162, 178), 2);
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, "PRESS [B] OR [ESC] TO RETURN", new Vector2(w / 2, my + 172), new Color(255, 198, 86), 2);
         }
 
         // 7. Bottom footer bar
         int fy = h - footerH;
         spriteBatch.Draw(_pixel, new Rectangle(0, fy, w, footerH), new Color(8, 12, 18, 224));
-        spriteBatch.Draw(_pixel, new Rectangle(0, fy, w, 1), new Color(72, 108, 128, 140));
-        PixelFont.DrawString(spriteBatch, _pixel, "[A] SELECT   [B] BACK", new Vector2(10, fy + 5), new Color(172, 192, 206), 1);
-        PixelFont.DrawStringRight(spriteBatch, _pixel, "V0.1", new Vector2(w - 10, fy + 5), new Color(148, 170, 186), 1);
+        spriteBatch.Draw(_pixel, new Rectangle(0, fy, w, 2), new Color(72, 108, 128, 140));
+        PixelFont.DrawString(spriteBatch, _pixel, "[A] SELECT   [B] BACK", new Vector2(20, fy + 10), new Color(172, 192, 206), 2);
+        PixelFont.DrawStringRight(spriteBatch, _pixel, "V0.1", new Vector2(w - 20, fy + 10), new Color(148, 170, 186), 2);
 
         spriteBatch.End();
     }
@@ -267,11 +268,11 @@ public sealed class GameRenderer : IDisposable
     {
         const int w = GameConstants.VirtualWidth;
         const int h = GameConstants.VirtualHeight;
-        const int footerH = 16;
+        const int footerH = 32;
 
         spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
 
-        // 1. Darkened Svalbard bunker background
+        // 1. Darkened Svalbard bunker background (960x540 1:1)
         if (_sprites.TryGetValue("menu_bg", out SpriteStrip bg))
         {
             spriteBatch.Draw(bg.Texture, new Rectangle(0, 0, w, h), Color.White);
@@ -283,27 +284,35 @@ public sealed class GameRenderer : IDisposable
         spriteBatch.Draw(_pixel, new Rectangle(0, 0, w, h - footerH), new Color(10, 16, 26, 178));
 
         // 2. Top header: SELECT HERO + [P1] [P2] badge
-        PixelFont.DrawString(spriteBatch, _pixel, "SELECT HERO", new Vector2(17, 15), new Color(10, 16, 24), 2);
-        PixelFont.DrawString(spriteBatch, _pixel, "SELECT HERO", new Vector2(16, 14), new Color(218, 236, 248), 2);
+        PixelFont.DrawString(spriteBatch, _pixel, "SELECT HERO", new Vector2(34, 26), new Color(10, 16, 24), 4);
+        PixelFont.DrawString(spriteBatch, _pixel, "SELECT HERO", new Vector2(32, 24), new Color(218, 236, 248), 4);
         if (isPractice)
         {
-            PixelFont.DrawString(spriteBatch, _pixel, "PRACTICE RANGE", new Vector2(164, 19), new Color(110, 232, 255), 1);
+            PixelFont.DrawString(spriteBatch, _pixel, "PRACTICE RANGE", new Vector2(316, 34), new Color(110, 232, 255), 2);
         }
 
         // Top-right [P1] [P2] PRESS START badge
-        int pBadgeX = w - 134;
-        int pBadgeY = 12;
-        DrawRivetedPanel(spriteBatch, pBadgeX, pBadgeY, 120, 18);
-        PixelFont.DrawString(spriteBatch, _pixel, "[P1]", new Vector2(pBadgeX + 6, pBadgeY + 6), new Color(92, 236, 255), 1);
+        int pBadgeW = 248;
+        int pBadgeH = 36;
+        int pBadgeX = w - 32 - pBadgeW;
+        int pBadgeY = 20;
+        DrawRivetedPanel(spriteBatch, pBadgeX, pBadgeY, pBadgeW, pBadgeH);
+        PixelFont.DrawString(spriteBatch, _pixel, "[P1]", new Vector2(pBadgeX + 12, pBadgeY + 11), new Color(92, 236, 255), 2);
         Color p2Color = p2Active ? new Color(255, 194, 72) : new Color(128, 144, 158);
         string p2Text = p2Active ? "[P2] READY" : "[P2] PRESS F2";
-        PixelFont.DrawString(spriteBatch, _pixel, p2Text, new Vector2(pBadgeX + 36, pBadgeY + 6), p2Color, 1);
+        PixelFont.DrawString(spriteBatch, _pixel, p2Text, new Vector2(pBadgeX + 74, pBadgeY + 11), p2Color, 2);
 
-        // 3. Left roster grid panel (3 columns x 2 rows)
-        const int gridPanelX = 16;
-        const int gridPanelY = 48;
-        const int gridPanelW = 224;
-        const int gridPanelH = 194;
+        // 3. Left roster grid panel (3 columns x 2 rows, exact 128x128 1:1 portraits)
+        const int cardW = 132;
+        const int cardH = 162;
+        const int gapX = 18;
+        const int gapY = 18;
+        const int padX = 18;
+        const int padY = 18;
+        const int gridPanelX = 32;
+        const int gridPanelY = 92;
+        const int gridPanelW = padX * 2 + cardW * 3 + gapX * 2; // 468
+        const int gridPanelH = padY * 2 + cardH * 2 + gapY;     // 378
         DrawRivetedPanel(spriteBatch, gridPanelX, gridPanelY, gridPanelW, gridPanelH);
 
         (HeroId? heroId, string name, string portraitKey, Color accent)[] slots =
@@ -315,12 +324,8 @@ public sealed class GameRenderer : IDisposable
             (null,         "LOCKED", "",               new Color(96, 110, 124))
         ];
 
-        const int cardW = 62;
-        const int cardH = 82;
-        const int gapX = 9;
-        const int gapY = 10;
-        const int startX = gridPanelX + 10;
-        const int startY = gridPanelY + 10;
+        const int startX = gridPanelX + padX;
+        const int startY = gridPanelY + padY;
 
         for (int idx = 0; idx < 6; idx++)
         {
@@ -334,11 +339,11 @@ public sealed class GameRenderer : IDisposable
                 // Slot 6: industrial perforated metal vent matching mockup
                 spriteBatch.Draw(_pixel, new Rectangle(cx, cy, cardW, cardH), new Color(18, 24, 32));
                 DrawBoxOutline(spriteBatch, cx, cy, cardW, cardH, new Color(56, 68, 82));
-                for (int gy = cy + 6; gy < cy + cardH - 5; gy += 6)
+                for (int gy = cy + 12; gy < cy + cardH - 10; gy += 12)
                 {
-                    for (int gx = cx + 6; gx < cx + cardW - 5; gx += 6)
+                    for (int gx = cx + 12; gx < cx + cardW - 10; gx += 12)
                     {
-                        spriteBatch.Draw(_pixel, new Rectangle(gx, gy, 3, 3), new Color(10, 14, 20));
+                        spriteBatch.Draw(_pixel, new Rectangle(gx, gy, 6, 6), new Color(10, 14, 20));
                     }
                 }
                 continue;
@@ -350,18 +355,19 @@ public sealed class GameRenderer : IDisposable
 
             // Card background
             spriteBatch.Draw(_pixel, new Rectangle(cx, cy, cardW, cardH), isLocked ? new Color(18, 24, 34) : new Color(22, 34, 48));
-            // Portrait area (top 64px)
-            int portAreaH = 64;
+            // Portrait area (exact 128x128 1:1)
+            const int portSize = 128;
+            const int portAreaH = portSize + 2;
             if (!isLocked && _sprites.TryGetValue(slot.portraitKey, out SpriteStrip pTex))
             {
-                spriteBatch.Draw(pTex.Texture, new Rectangle(cx + 2, cy + 2, cardW - 4, portAreaH - 2), Color.White);
+                spriteBatch.Draw(pTex.Texture, new Rectangle(cx + 2, cy + 2, portSize, portSize), Color.White);
             }
             else
             {
                 // Locked silhouette + ?
-                spriteBatch.Draw(_pixel, new Rectangle(cx + 20, cy + 12, 22, 22), new Color(12, 16, 24));
-                spriteBatch.Draw(_pixel, new Rectangle(cx + 12, cy + 34, 38, 28), new Color(12, 16, 24));
-                PixelFont.DrawStringCentered(spriteBatch, _pixel, "?", new Vector2(cx + cardW / 2, cy + 22), new Color(120, 136, 152), 2);
+                spriteBatch.Draw(_pixel, new Rectangle(cx + 44, cy + 24, 44, 44), new Color(12, 16, 24));
+                spriteBatch.Draw(_pixel, new Rectangle(cx + 28, cy + 68, 76, 56), new Color(12, 16, 24));
+                PixelFont.DrawStringCentered(spriteBatch, _pixel, "?", new Vector2(cx + cardW / 2, cy + 56), new Color(120, 136, 152), 4);
             }
 
             // Name bar at bottom of card
@@ -372,35 +378,35 @@ public sealed class GameRenderer : IDisposable
                 : slot.heroId == HeroId.Magma
                     ? new Color(54, 34, 26)
                     : new Color(26, 36, 48);
-            spriteBatch.Draw(_pixel, new Rectangle(cx + 1, barY, cardW - 2, barH - 1), barFill);
-            spriteBatch.Draw(_pixel, new Rectangle(cx + 1, barY, cardW - 2, 1), isSelected ? new Color(92, 236, 255) : slot.accent * 0.7f);
+            spriteBatch.Draw(_pixel, new Rectangle(cx + 2, barY, cardW - 4, barH - 2), barFill);
+            spriteBatch.Draw(_pixel, new Rectangle(cx + 2, barY, cardW - 4, 2), isSelected ? new Color(92, 236, 255) : slot.accent * 0.7f);
 
             Color nameColor = isSelected ? new Color(156, 248, 255) : isLocked ? new Color(118, 132, 146) : new Color(210, 224, 236);
-            PixelFont.DrawStringCentered(spriteBatch, _pixel, slot.name, new Vector2(cx + cardW / 2, barY + 5), nameColor, 1);
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, slot.name, new Vector2(cx + cardW / 2, barY + barH / 2), nameColor, 2);
 
             // Card border + [P1] selection brackets
             Color borderColor = isSelected ? new Color(92, 236, 255) : slot.accent * 0.75f;
             DrawBoxOutline(spriteBatch, cx, cy, cardW, cardH, borderColor);
             if (isSelected)
             {
-                DrawBracketCorners(spriteBatch, cx - 3, cy - 3, cardW + 6, cardH + 6, new Color(92, 236, 255));
-                spriteBatch.Draw(_pixel, new Rectangle(cx + 3, cy - 5, 22, 9), new Color(14, 24, 36));
-                PixelFont.DrawString(spriteBatch, _pixel, "[P1]", new Vector2(cx + 4, cy - 4), new Color(118, 246, 255), 1);
+                DrawBracketCorners(spriteBatch, cx - 6, cy - 6, cardW + 12, cardH + 12, new Color(92, 236, 255));
+                spriteBatch.Draw(_pixel, new Rectangle(cx + 6, cy - 10, 48, 18), new Color(14, 24, 36));
+                PixelFont.DrawString(spriteBatch, _pixel, "[P1]", new Vector2(cx + 8, cy - 8), new Color(118, 246, 255), 2);
             }
         }
 
         // 4. Right detail showcase panel
-        const int detailX = 304;
-        const int detailY = 44;
-        const int detailW = 160;
-        const int detailH = 198;
+        const int detailX = 532;
+        const int detailY = 80;
+        const int detailW = 396;
+        const int detailH = 400;
         DrawRivetedPanel(spriteBatch, detailX, detailY, detailW, detailH);
 
         var activeSlot = slots[Math.Clamp(selectedSlot, 0, slots.Length - 1)];
-        int previewBoxX = detailX + 8;
-        int previewBoxY = detailY + 8;
-        int previewBoxW = detailW - 16;
-        int previewBoxH = 84;
+        int previewBoxX = detailX + 16;
+        int previewBoxY = detailY + 16;
+        int previewBoxW = detailW - 32;
+        int previewBoxH = 148;
         spriteBatch.Draw(_pixel, new Rectangle(previewBoxX, previewBoxY, previewBoxW, previewBoxH), new Color(18, 28, 40));
         DrawBoxOutline(spriteBatch, previewBoxX, previewBoxY, previewBoxW, previewBoxH, new Color(56, 74, 92));
 
@@ -408,10 +414,15 @@ public sealed class GameRenderer : IDisposable
         {
             if (_sprites.TryGetValue(activeSlot.portraitKey, out SpriteStrip bigPortrait))
             {
-                const int pSize = 82;
+                // Exact 128x128 (1:1) native pixel-art portrait
+                const int pSize = 128;
                 spriteBatch.Draw(
                     bigPortrait.Texture,
-                    new Rectangle(previewBoxX + (previewBoxW - pSize) / 2, previewBoxY + previewBoxH - pSize, pSize, pSize),
+                    new Rectangle(
+                        previewBoxX + (previewBoxW - pSize) / 2,
+                        previewBoxY + (previewBoxH - pSize) / 2,
+                        pSize,
+                        pSize),
                     Color.White);
             }
 
@@ -423,37 +434,37 @@ public sealed class GameRenderer : IDisposable
                 _ => ("GIFTED", 7, 7, 7, "PRIMARY", "DASH", "ULTIMATE")
             };
 
-            int infoX = detailX + 10;
-            int infoY = previewBoxY + previewBoxH + 6;
-            PixelFont.DrawString(spriteBatch, _pixel, activeSlot.name, new Vector2(infoX, infoY), activeSlot.accent, 2);
-            PixelFont.DrawString(spriteBatch, _pixel, $"ELEMENT: {elementLabel}", new Vector2(infoX, infoY + 16), new Color(186, 206, 222), 1);
+            int infoX = detailX + 20;
+            int infoY = previewBoxY + previewBoxH + 14;
+            PixelFont.DrawString(spriteBatch, _pixel, activeSlot.name, new Vector2(infoX, infoY), activeSlot.accent, 4);
+            PixelFont.DrawString(spriteBatch, _pixel, $"ELEMENT: {elementLabel}", new Vector2(infoX, infoY + 34), new Color(186, 206, 222), 2);
 
-            DrawStatBarRow(spriteBatch, infoX, infoY + 29, "HP", hpBars, new Color(92, 228, 108));
-            DrawStatBarRow(spriteBatch, infoX, infoY + 39, "MP", mpBars, new Color(76, 214, 255));
-            DrawStatBarRow(spriteBatch, infoX, infoY + 49, "SPD", spdBars, new Color(255, 206, 68));
+            DrawStatBarRow(spriteBatch, infoX, infoY + 60, "HP", hpBars, new Color(92, 228, 108));
+            DrawStatBarRow(spriteBatch, infoX, infoY + 80, "MP", mpBars, new Color(76, 214, 255));
+            DrawStatBarRow(spriteBatch, infoX, infoY + 100, "SPD", spdBars, new Color(255, 206, 68));
 
-            PixelFont.DrawString(spriteBatch, _pixel, "SKILLS:", new Vector2(infoX, infoY + 63), new Color(176, 194, 210), 1);
-            PixelFont.DrawString(spriteBatch, _pixel, $"- {s1}", new Vector2(infoX, infoY + 73), new Color(216, 228, 238), 1);
-            PixelFont.DrawString(spriteBatch, _pixel, $"- {s2}", new Vector2(infoX, infoY + 82), new Color(216, 228, 238), 1);
-            PixelFont.DrawString(spriteBatch, _pixel, $"- {s3}", new Vector2(infoX, infoY + 91), new Color(216, 228, 238), 1);
+            PixelFont.DrawString(spriteBatch, _pixel, "SKILLS:", new Vector2(infoX, infoY + 128), new Color(176, 194, 210), 2);
+            PixelFont.DrawString(spriteBatch, _pixel, $"- {s1}", new Vector2(infoX, infoY + 148), new Color(216, 228, 238), 2);
+            PixelFont.DrawString(spriteBatch, _pixel, $"- {s2}", new Vector2(infoX, infoY + 166), new Color(216, 228, 238), 2);
+            PixelFont.DrawString(spriteBatch, _pixel, $"- {s3}", new Vector2(infoX, infoY + 184), new Color(216, 228, 238), 2);
         }
         else
         {
-            PixelFont.DrawStringCentered(spriteBatch, _pixel, "?", new Vector2(previewBoxX + previewBoxW / 2, previewBoxY + 32), new Color(120, 136, 152), 3);
-            int infoX = detailX + 10;
-            int infoY = previewBoxY + previewBoxH + 10;
-            PixelFont.DrawString(spriteBatch, _pixel, "LOCKED", new Vector2(infoX, infoY), new Color(138, 152, 166), 2);
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, "?", new Vector2(previewBoxX + previewBoxW / 2, previewBoxY + previewBoxH / 2), new Color(120, 136, 152), 6);
+            int infoX = detailX + 20;
+            int infoY = previewBoxY + previewBoxH + 20;
+            PixelFont.DrawString(spriteBatch, _pixel, "LOCKED", new Vector2(infoX, infoY), new Color(138, 152, 166), 4);
             string lockedHint = selectedSlot == 3 ? "RESCUE ERDA IN ALPS" : "RESCUE VIND IN LAPLAND";
-            PixelFont.DrawString(spriteBatch, _pixel, lockedHint, new Vector2(infoX, infoY + 22), new Color(156, 172, 188), 1);
-            PixelFont.DrawString(spriteBatch, _pixel, "COMING SOON", new Vector2(infoX, infoY + 36), new Color(110, 126, 142), 1);
+            PixelFont.DrawString(spriteBatch, _pixel, lockedHint, new Vector2(infoX, infoY + 44), new Color(156, 172, 188), 2);
+            PixelFont.DrawString(spriteBatch, _pixel, "COMING SOON", new Vector2(infoX, infoY + 72), new Color(110, 126, 142), 2);
         }
 
         // 5. Bottom footer bar
         int fy = h - footerH;
         spriteBatch.Draw(_pixel, new Rectangle(0, fy, w, footerH), new Color(8, 12, 18, 228));
-        spriteBatch.Draw(_pixel, new Rectangle(0, fy, w, 1), new Color(72, 108, 128, 140));
-        PixelFont.DrawString(spriteBatch, _pixel, "[A] CONFIRM   [B] BACK   [F2] P2", new Vector2(10, fy + 5), new Color(172, 192, 206), 1);
-        PixelFont.DrawStringRight(spriteBatch, _pixel, "V0.1", new Vector2(w - 10, fy + 5), new Color(148, 170, 186), 1);
+        spriteBatch.Draw(_pixel, new Rectangle(0, fy, w, 2), new Color(72, 108, 128, 140));
+        PixelFont.DrawString(spriteBatch, _pixel, "[A] CONFIRM   [B] BACK   [F2] P2", new Vector2(20, fy + 10), new Color(172, 192, 206), 2);
+        PixelFont.DrawStringRight(spriteBatch, _pixel, "V0.1", new Vector2(w - 20, fy + 10), new Color(148, 170, 186), 2);
 
         spriteBatch.End();
     }
@@ -461,54 +472,54 @@ public sealed class GameRenderer : IDisposable
     private void DrawRivetedPanel(SpriteBatch sb, int x, int y, int w, int h)
     {
         sb.Draw(_pixel, new Rectangle(x, y, w, h), new Color(24, 34, 46, 238));
-        DrawBoxOutline(sb, x, y, w, h, new Color(78, 94, 112));
-        DrawBoxOutline(sb, x + 1, y + 1, w - 2, h - 2, new Color(14, 20, 28));
+        DrawBoxOutline(sb, x, y, w, h, new Color(78, 94, 112), 2);
+        DrawBoxOutline(sb, x + 2, y + 2, w - 4, h - 4, new Color(14, 20, 28), 2);
         // Corner rivets
         Color rivet = new Color(112, 130, 148);
-        sb.Draw(_pixel, new Rectangle(x + 3, y + 3, 2, 2), rivet);
-        sb.Draw(_pixel, new Rectangle(x + w - 5, y + 3, 2, 2), rivet);
-        sb.Draw(_pixel, new Rectangle(x + 3, y + h - 5, 2, 2), rivet);
-        sb.Draw(_pixel, new Rectangle(x + w - 5, y + h - 5, 2, 2), rivet);
+        sb.Draw(_pixel, new Rectangle(x + 6, y + 6, 4, 4), rivet);
+        sb.Draw(_pixel, new Rectangle(x + w - 10, y + 6, 4, 4), rivet);
+        sb.Draw(_pixel, new Rectangle(x + 6, y + h - 10, 4, 4), rivet);
+        sb.Draw(_pixel, new Rectangle(x + w - 10, y + h - 10, 4, 4), rivet);
     }
 
-    private void DrawBoxOutline(SpriteBatch sb, int x, int y, int w, int h, Color color)
+    private void DrawBoxOutline(SpriteBatch sb, int x, int y, int w, int h, Color color, int thickness = 2)
     {
-        sb.Draw(_pixel, new Rectangle(x, y, w, 1), color);
-        sb.Draw(_pixel, new Rectangle(x, y + h - 1, w, 1), color);
-        sb.Draw(_pixel, new Rectangle(x, y, 1, h), color);
-        sb.Draw(_pixel, new Rectangle(x + w - 1, y, 1, h), color);
+        sb.Draw(_pixel, new Rectangle(x, y, w, thickness), color);
+        sb.Draw(_pixel, new Rectangle(x, y + h - thickness, w, thickness), color);
+        sb.Draw(_pixel, new Rectangle(x, y, thickness, h), color);
+        sb.Draw(_pixel, new Rectangle(x + w - thickness, y, thickness, h), color);
     }
 
     private void DrawStatBarRow(SpriteBatch sb, int x, int y, string label, int filledBlocks, Color fillColor)
     {
-        PixelFont.DrawString(sb, _pixel, label, new Vector2(x, y), new Color(188, 204, 218), 1);
-        int barStartX = x + 28;
+        PixelFont.DrawString(sb, _pixel, label, new Vector2(x, y), new Color(188, 204, 218), 2);
+        int barStartX = x + 56;
         for (int b = 0; b < 10; b++)
         {
-            int bx = barStartX + b * 7;
+            int bx = barStartX + b * 14;
             bool filled = b < filledBlocks;
-            sb.Draw(_pixel, new Rectangle(bx, y, 5, 6), filled ? fillColor : new Color(36, 46, 58));
+            sb.Draw(_pixel, new Rectangle(bx, y, 10, 12), filled ? fillColor : new Color(36, 46, 58));
             if (!filled)
             {
-                DrawBoxOutline(sb, bx, y, 5, 6, new Color(72, 86, 102));
+                DrawBoxOutline(sb, bx, y, 10, 12, new Color(72, 86, 102), 2);
             }
         }
     }
 
     private void DrawMenuMimorTube(SpriteBatch sb)
     {
-        const int tubeCenterX = 368;
-        const int tubeCenterY = 112;
+        const int tubeCenterX = 736;
+        const int tubeCenterY = 224;
 
-        // Clean animated Mimor floating inside the glass tube (no bright overlay bars)
+        // Clean animated Mimor floating inside the glass tube (exact 128x128 1:1)
         if (_sprites.TryGetValue("mimor_idle", out SpriteStrip mimor))
         {
             // Natural cadence: hold neutral longer, quick ear twitch, aloof half-blink, float down
             int[] cadence = [0, 0, 0, 1, 0, 2, 2, 3];
             int frameIdx = cadence[(int)(_animTime * 2.6f) % cadence.Length] % mimor.FrameCount;
-            float bobY = MathF.Sin(_animTime * 2.4f) * 2.2f;
+            float bobY = MathF.Sin(_animTime * 2.4f) * 4.0f;
 
-            const int drawSize = 54;
+            const int drawSize = 128;
             var src = new Rectangle(frameIdx * mimor.FrameWidth, 0, mimor.FrameWidth, mimor.FrameHeight);
             var dest = new Rectangle(
                 tubeCenterX - drawSize / 2,
@@ -528,22 +539,22 @@ public sealed class GameRenderer : IDisposable
         spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
         spriteBatch.Draw(_pixel, new Rectangle(0, 0, w, h), new Color(8, 12, 20, 175));
 
-        int boxW = 160;
-        int boxH = 86;
+        int boxW = 320;
+        int boxH = 172;
         int bx = (w - boxW) / 2;
         int by = (h - boxH) / 2;
         spriteBatch.Draw(_pixel, new Rectangle(bx, by, boxW, boxH), new Color(14, 22, 34, 242));
         DrawBracketCorners(spriteBatch, bx, by, boxW, boxH, new Color(76, 224, 255));
 
-        PixelFont.DrawStringCentered(spriteBatch, _pixel, "PAUSED", new Vector2(w / 2, by + 10), new Color(220, 238, 248), 2);
+        PixelFont.DrawStringCentered(spriteBatch, _pixel, "PAUSED", new Vector2(w / 2, by + 28), new Color(220, 238, 248), 4);
         string[] items = ["RESUME", "MAIN MENU"];
         for (int i = 0; i < items.Length; i++)
         {
-            int y = by + 38 + i * 20;
+            int y = by + 84 + i * 40;
             bool selected = i == selectedIndex;
             string label = selected ? $"> {items[i]} <" : items[i];
             Color color = selected ? new Color(76, 224, 255) : new Color(156, 174, 188);
-            PixelFont.DrawStringCentered(spriteBatch, _pixel, label, new Vector2(w / 2, y), color, 1);
+            PixelFont.DrawStringCentered(spriteBatch, _pixel, label, new Vector2(w / 2, y), color, 2);
         }
 
         spriteBatch.End();
@@ -551,19 +562,20 @@ public sealed class GameRenderer : IDisposable
 
     private void DrawBracketCorners(SpriteBatch sb, int x, int y, int w, int h, Color color)
     {
-        const int len = 7;
+        const int len = 14;
+        const int t = 2;
         // Top-left
-        sb.Draw(_pixel, new Rectangle(x, y, len, 1), color);
-        sb.Draw(_pixel, new Rectangle(x, y, 1, len), color);
+        sb.Draw(_pixel, new Rectangle(x, y, len, t), color);
+        sb.Draw(_pixel, new Rectangle(x, y, t, len), color);
         // Top-right
-        sb.Draw(_pixel, new Rectangle(x + w - len, y, len, 1), color);
-        sb.Draw(_pixel, new Rectangle(x + w - 1, y, 1, len), color);
+        sb.Draw(_pixel, new Rectangle(x + w - len, y, len, t), color);
+        sb.Draw(_pixel, new Rectangle(x + w - t, y, t, len), color);
         // Bottom-left
-        sb.Draw(_pixel, new Rectangle(x, y + h - 1, len, 1), color);
-        sb.Draw(_pixel, new Rectangle(x, y + h - len, 1, len), color);
+        sb.Draw(_pixel, new Rectangle(x, y + h - t, len, t), color);
+        sb.Draw(_pixel, new Rectangle(x, y + h - len, t, len), color);
         // Bottom-right
-        sb.Draw(_pixel, new Rectangle(x + w - len, y + h - 1, len, 1), color);
-        sb.Draw(_pixel, new Rectangle(x + w - 1, y + h - len, 1, len), color);
+        sb.Draw(_pixel, new Rectangle(x + w - len, y + h - t, len, t), color);
+        sb.Draw(_pixel, new Rectangle(x + w - t, y + h - len, t, len), color);
     }
 
     public void Update(GameSession session, CoopCamera camera, float dt)
@@ -593,7 +605,7 @@ public sealed class GameRenderer : IDisposable
 
     public void Draw(SpriteBatch spriteBatch, GameSession session, CoopCamera camera)
     {
-        // 1. Parallax Background (virtual screen space 480x270)
+        // 1. Parallax Background (virtual screen space 960x540)
         spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
         DrawBackground(spriteBatch, session, camera);
         spriteBatch.End();
@@ -631,7 +643,7 @@ public sealed class GameRenderer : IDisposable
         Particles.DrawWorld(spriteBatch, _pixel);
         spriteBatch.End();
 
-        // 3. HUD & M.I.M.I.R. Radio Overlay (virtual screen space 480x270)
+        // 3. HUD & M.I.M.I.R. Radio Overlay (virtual screen space 960x540)
         spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
         DrawHud(spriteBatch, session);
         spriteBatch.End();
@@ -720,52 +732,52 @@ public sealed class GameRenderer : IDisposable
             new Color(235, 148, 134)
         ];
 
-        int horizonY = 196;
-        int bandHeight = horizonY / skyBands.Length + 1;
+        int horizonY = 392;
+        int bandHeight = horizonY / skyBands.Length + 2;
         for (int i = 0; i < skyBands.Length; i++)
         {
-            sb.Draw(_pixel, new Rectangle(0, i * bandHeight, w, bandHeight + 1), skyBands[i]);
+            sb.Draw(_pixel, new Rectangle(0, i * bandHeight, w, bandHeight + 2), skyBands[i]);
         }
 
         // Low dusk sun glow
-        int sunX = (int)(w * 0.72f - camera.Position.X * 0.03f);
-        sb.Draw(_pixel, new Rectangle(sunX - 18, 146, 36, 36), new Color(255, 190, 140, 60));
-        sb.Draw(_pixel, new Rectangle(sunX - 10, 154, 20, 20), new Color(255, 220, 170, 110));
+        int sunX = (int)(w * 0.72f - camera.Position.X * 0.06f);
+        sb.Draw(_pixel, new Rectangle(sunX - 36, 292, 72, 72), new Color(255, 190, 140, 60));
+        sb.Draw(_pixel, new Rectangle(sunX - 20, 308, 40, 40), new Color(255, 220, 170, 110));
 
-        // Distant terraced Valparaiso hills (parallax 0.08)
-        int hillOffset = (int)(-camera.Position.X * 0.08f) % 160;
-        for (int x = hillOffset - 160; x < w + 160; x += 160)
+        // Distant terraced Valparaiso hills (parallax 0.16 in 960x540)
+        int hillOffset = (int)(-camera.Position.X * 0.16f) % 320;
+        for (int x = hillOffset - 320; x < w + 320; x += 320)
         {
-            sb.Draw(_pixel, new Rectangle(x, 142, 74, 54), new Color(28, 30, 52));
-            sb.Draw(_pixel, new Rectangle(x + 64, 152, 98, 44), new Color(34, 36, 60));
+            sb.Draw(_pixel, new Rectangle(x, 284, 148, 108), new Color(28, 30, 52));
+            sb.Draw(_pixel, new Rectangle(x + 128, 304, 196, 88), new Color(34, 36, 60));
             // Tiny hillside house windows
-            sb.Draw(_pixel, new Rectangle(x + 14, 152, 3, 3), new Color(255, 205, 110, 180));
-            sb.Draw(_pixel, new Rectangle(x + 28, 160, 3, 3), new Color(110, 225, 255, 160));
-            sb.Draw(_pixel, new Rectangle(x + 88, 164, 3, 3), new Color(255, 180, 100, 180));
-            sb.Draw(_pixel, new Rectangle(x + 112, 158, 3, 3), new Color(255, 205, 110, 170));
+            sb.Draw(_pixel, new Rectangle(x + 28, 304, 6, 6), new Color(255, 205, 110, 180));
+            sb.Draw(_pixel, new Rectangle(x + 56, 320, 6, 6), new Color(110, 225, 255, 160));
+            sb.Draw(_pixel, new Rectangle(x + 176, 328, 6, 6), new Color(255, 180, 100, 180));
+            sb.Draw(_pixel, new Rectangle(x + 224, 316, 6, 6), new Color(255, 205, 110, 170));
         }
 
-        // Distant port gantry cranes (parallax 0.16)
-        int craneOffset = (int)(-camera.Position.X * 0.16f) % 220;
+        // Distant port gantry cranes (parallax 0.32 in 960x540)
+        int craneOffset = (int)(-camera.Position.X * 0.32f) % 440;
         var craneColor = new Color(20, 24, 40);
-        for (int x = craneOffset - 220; x < w + 220; x += 220)
+        for (int x = craneOffset - 440; x < w + 440; x += 440)
         {
-            sb.Draw(_pixel, new Rectangle(x + 30, 104, 6, 92), craneColor);
-            sb.Draw(_pixel, new Rectangle(x + 12, 104, 54, 5), craneColor);
-            sb.Draw(_pixel, new Rectangle(x + 56, 109, 2, 26), craneColor);
-            sb.Draw(_pixel, new Rectangle(x + 145, 116, 5, 80), craneColor);
-            sb.Draw(_pixel, new Rectangle(x + 126, 116, 48, 4), craneColor);
+            sb.Draw(_pixel, new Rectangle(x + 60, 208, 12, 184), craneColor);
+            sb.Draw(_pixel, new Rectangle(x + 24, 208, 108, 10), craneColor);
+            sb.Draw(_pixel, new Rectangle(x + 112, 218, 4, 52), craneColor);
+            sb.Draw(_pixel, new Rectangle(x + 290, 232, 10, 160), craneColor);
+            sb.Draw(_pixel, new Rectangle(x + 252, 232, 96, 8), craneColor);
         }
 
         // Ocean horizon & shimmer
         sb.Draw(_pixel, new Rectangle(0, horizonY, w, h - horizonY), new Color(18, 34, 58));
-        sb.Draw(_pixel, new Rectangle(0, horizonY, w, 2), new Color(92, 138, 172));
+        sb.Draw(_pixel, new Rectangle(0, horizonY, w, 4), new Color(92, 138, 172));
         for (int i = 0; i < 14; i++)
         {
             float shimmer = MathF.Sin(_animTime * 2.2f + i * 0.9f);
-            int sx = (i * 38 + (int)(shimmer * 6f)) % w;
-            int sy = horizonY + 8 + (i % 5) * 11;
-            sb.Draw(_pixel, new Rectangle(sx, sy, 14, 1), new Color(140, 195, 225, 95));
+            int sx = (i * 76 + (int)(shimmer * 12f)) % w;
+            int sy = horizonY + 16 + (i % 5) * 22;
+            sb.Draw(_pixel, new Rectangle(sx, sy, 28, 2), new Color(140, 195, 225, 95));
         }
     }
 
@@ -1239,12 +1251,12 @@ public sealed class GameRenderer : IDisposable
         {
             bool moving = MathF.Abs(o.Body.Velocity.X) > 6f || o.DashAttackTimer > 0f;
             frameIndex = moving ? (int)(_animTime * 9.5f + index) % strip.FrameCount : 0;
-            drawSize = 34;
+            drawSize = 32;
         }
         else
         {
             frameIndex = (int)(_animTime * 3.5f + index) % strip.FrameCount;
-            drawSize = 44;
+            drawSize = 48;
         }
 
         var src = new Rectangle(frameIndex * strip.FrameWidth, 0, strip.FrameWidth, strip.FrameHeight);
@@ -1460,57 +1472,57 @@ public sealed class GameRenderer : IDisposable
 
     private void DrawHud(SpriteBatch sb, GameSession session)
     {
-        // Top-left: P1..P4 Hero Cards
+        // Top-left: P1..P4 Hero Cards (960x540 HUD space)
         for (int i = 0; i < session.Heroes.Count; i++)
         {
             HeroEntity h = session.Heroes[i];
-            int cardX = 8 + i * 114;
-            int cardY = 6;
+            int cardX = 16 + i * 228;
+            int cardY = 12;
             Color pColor = GetPlayerColor(h.PlayerIndex);
 
-            sb.Draw(_pixel, new Rectangle(cardX, cardY, 108, 34), new Color(10, 14, 24, 200));
-            sb.Draw(_pixel, new Rectangle(cardX, cardY, 108, 1), pColor);
+            sb.Draw(_pixel, new Rectangle(cardX, cardY, 216, 68), new Color(10, 14, 24, 200));
+            sb.Draw(_pixel, new Rectangle(cardX, cardY, 216, 2), pColor);
 
             string title = $"P{h.PlayerIndex + 1} {h.Codename.ToUpperInvariant()}";
-            PixelFont.DrawString(sb, _pixel, title, new Vector2(cardX + 4, cardY + 3), pColor, 1);
+            PixelFont.DrawString(sb, _pixel, title, new Vector2(cardX + 8, cardY + 6), pColor, 2);
 
             // HP bar
-            DrawBar(sb, cardX + 4, cardY + 12, 64, 4, h.Hp / h.MaxHp, new Color(68, 214, 118));
+            DrawBar(sb, cardX + 8, cardY + 24, 128, 8, h.Hp / h.MaxHp, new Color(68, 214, 118));
             // MP bar
-            DrawBar(sb, cardX + 4, cardY + 18, 64, 3, h.Mp / h.MaxMp, new Color(76, 201, 240));
+            DrawBar(sb, cardX + 8, cardY + 36, 128, 6, h.Mp / h.MaxMp, new Color(76, 201, 240));
             // Ultimate bar
-            DrawBar(sb, cardX + 4, cardY + 23, 64, 3, h.UltimateCharge / 100f, new Color(255, 209, 102));
+            DrawBar(sb, cardX + 8, cardY + 46, 128, 6, h.UltimateCharge / 100f, new Color(255, 209, 102));
 
             // LB / RB Assist badges
             string lbText = h.LeftAssistCooldown > 0f ? $"LB:{(int)MathF.Ceiling(h.LeftAssistCooldown)}" : $"LB:{h.LeftAssistHero.ToString()[..2].ToUpperInvariant()}";
             string rbText = h.RightAssistCooldown > 0f ? $"RB:{(int)MathF.Ceiling(h.RightAssistCooldown)}" : $"RB:{h.RightAssistHero.ToString()[..2].ToUpperInvariant()}";
             Color lbColor = h.LeftAssistCooldown > 0f ? new Color(130, 140, 155) : new Color(190, 245, 255);
             Color rbColor = h.RightAssistCooldown > 0f ? new Color(130, 140, 155) : new Color(190, 245, 255);
-            PixelFont.DrawString(sb, _pixel, lbText, new Vector2(cardX + 72, cardY + 12), lbColor, 1);
-            PixelFont.DrawString(sb, _pixel, rbText, new Vector2(cardX + 72, cardY + 21), rbColor, 1);
+            PixelFont.DrawString(sb, _pixel, lbText, new Vector2(cardX + 144, cardY + 24), lbColor, 2);
+            PixelFont.DrawString(sb, _pixel, rbText, new Vector2(cardX + 144, cardY + 42), rbColor, 2);
         }
 
         // Top-right: Boss HP + Stagger ("ZWARCIE") + Phase banner
         if (session.Boss is { IsAlive: true } boss)
         {
-            const int bx = 264;
-            const int by = 6;
-            const int bw = 208;
-            sb.Draw(_pixel, new Rectangle(bx, by, bw, 32), new Color(12, 14, 24, 210));
+            const int bx = 528;
+            const int by = 12;
+            const int bw = 416;
+            sb.Draw(_pixel, new Rectangle(bx, by, bw, 64), new Color(12, 14, 24, 210));
             Color phaseColor = boss.Phase == OmnikMode.Connected
                 ? new Color(255, 182, 38)
                 : new Color(255, 72, 72);
-            sb.Draw(_pixel, new Rectangle(bx, by, bw, 1), phaseColor);
+            sb.Draw(_pixel, new Rectangle(bx, by, bw, 2), phaseColor);
 
             string phaseLabel = boss.Phase == OmnikMode.Connected
                 ? "CONNECTED"
                 : $"AUTOPILOT {boss.AutopilotTimer:0.0}S";
-            PixelFont.DrawString(sb, _pixel, "VEKTOR", new Vector2(bx + 5, by + 3), Color.White, 1);
-            PixelFont.DrawStringRight(sb, _pixel, phaseLabel, new Vector2(bx + bw - 5, by + 3), phaseColor, 1);
+            PixelFont.DrawString(sb, _pixel, "VEKTOR", new Vector2(bx + 10, by + 6), Color.White, 2);
+            PixelFont.DrawStringRight(sb, _pixel, phaseLabel, new Vector2(bx + bw - 10, by + 6), phaseColor, 2);
 
-            DrawBar(sb, bx + 5, by + 13, bw - 10, 5, boss.Hp / boss.MaxHp, new Color(220, 58, 72));
-            PixelFont.DrawString(sb, _pixel, "ZWARCIE", new Vector2(bx + 5, by + 21), new Color(255, 215, 100), 1);
-            DrawBar(sb, bx + 52, by + 22, bw - 57, 4, boss.Stagger / boss.MaxStagger, new Color(255, 215, 90));
+            DrawBar(sb, bx + 10, by + 26, bw - 20, 10, boss.Hp / boss.MaxHp, new Color(220, 58, 72));
+            PixelFont.DrawString(sb, _pixel, "ZWARCIE", new Vector2(bx + 10, by + 42), new Color(255, 215, 100), 2);
+            DrawBar(sb, bx + 104, by + 44, bw - 114, 8, boss.Stagger / boss.MaxStagger, new Color(255, 215, 90));
         }
 
         // Top-right: Procedural Biome Minimap + Active Seed
@@ -1529,13 +1541,13 @@ public sealed class GameRenderer : IDisposable
         // Victory / Defeat Banner
         if (session.IsVictory || session.IsDefeat)
         {
-            sb.Draw(_pixel, new Rectangle(110, 108, 260, 46), new Color(8, 12, 22, 230));
+            sb.Draw(_pixel, new Rectangle(220, 216, 520, 92), new Color(8, 12, 22, 230));
             Color border = session.IsVictory ? new Color(90, 245, 170) : new Color(255, 75, 75);
-            sb.Draw(_pixel, new Rectangle(110, 108, 260, 2), border);
-            sb.Draw(_pixel, new Rectangle(110, 152, 260, 2), border);
+            sb.Draw(_pixel, new Rectangle(220, 216, 520, 4), border);
+            sb.Draw(_pixel, new Rectangle(220, 304, 520, 4), border);
             string banner = session.IsVictory ? "SECTOR CLEARED" : "SQUAD DOWN";
-            PixelFont.DrawStringCentered(sb, _pixel, banner, new Vector2(240, 126), border, 2);
-            PixelFont.DrawStringCentered(sb, _pixel, "M.I.M.I.R. STANDING BY", new Vector2(240, 142), Color.LightGray, 1);
+            PixelFont.DrawStringCentered(sb, _pixel, banner, new Vector2(480, 252), border, 4);
+            PixelFont.DrawStringCentered(sb, _pixel, "M.I.M.I.R. STANDING BY", new Vector2(480, 284), Color.LightGray, 2);
         }
     }
 
@@ -1662,44 +1674,44 @@ public sealed class GameRenderer : IDisposable
 
     private void DrawMimorRadioBox(SpriteBatch sb, string message)
     {
-        const int boxX = 8;
-        const int boxY = 224;
-        const int boxW = 464;
-        const int boxH = 38;
+        const int boxX = 16;
+        const int boxY = 448;
+        const int boxW = 928;
+        const int boxH = 76;
 
         sb.Draw(_pixel, new Rectangle(boxX, boxY, boxW, boxH), new Color(10, 16, 26, 224));
-        sb.Draw(_pixel, new Rectangle(boxX, boxY, boxW, 1), new Color(110, 235, 175));
-        sb.Draw(_pixel, new Rectangle(boxX, boxY + boxH - 1, boxW, 1), new Color(64, 130, 104));
+        sb.Draw(_pixel, new Rectangle(boxX, boxY, boxW, 2), new Color(110, 235, 175));
+        sb.Draw(_pixel, new Rectangle(boxX, boxY + boxH - 2, boxW, 2), new Color(64, 130, 104));
 
         // Glass-tube cooling frame (copper + frosted glass + cat hologram)
-        const int tubeX = boxX + 6;
-        const int tubeY = boxY + 4;
-        sb.Draw(_pixel, new Rectangle(tubeX, tubeY, 26, 30), new Color(148, 92, 54)); // copper frame
-        sb.Draw(_pixel, new Rectangle(tubeX + 2, tubeY + 2, 22, 26), new Color(20, 42, 52)); // frosted glass interior
-        sb.Draw(_pixel, new Rectangle(tubeX + 3, tubeY + 3, 2, 24), new Color(140, 220, 210, 80)); // glass highlight
+        const int tubeX = boxX + 12;
+        const int tubeY = boxY + 8;
+        sb.Draw(_pixel, new Rectangle(tubeX, tubeY, 52, 60), new Color(148, 92, 54)); // copper frame
+        sb.Draw(_pixel, new Rectangle(tubeX + 4, tubeY + 4, 44, 52), new Color(20, 42, 52)); // frosted glass interior
+        sb.Draw(_pixel, new Rectangle(tubeX + 6, tubeY + 6, 4, 48), new Color(140, 220, 210, 80)); // glass highlight
 
         // Cat hologram (black & white cat, asymmetric white nose mark, black chin patch, light-green eyes)
-        int bob = (int)MathF.Round(MathF.Sin(_animTime * 3.5f));
-        int catX = tubeX + 6;
-        int catY = tubeY + 8 + bob;
+        int bob = (int)MathF.Round(MathF.Sin(_animTime * 3.5f)) * 2;
+        int catX = tubeX + 12;
+        int catY = tubeY + 16 + bob;
         // Ears
-        sb.Draw(_pixel, new Rectangle(catX + 1, catY, 3, 3), new Color(28, 30, 36));
-        sb.Draw(_pixel, new Rectangle(catX + 10, catY, 3, 3), new Color(28, 30, 36));
+        sb.Draw(_pixel, new Rectangle(catX + 2, catY, 6, 6), new Color(28, 30, 36));
+        sb.Draw(_pixel, new Rectangle(catX + 20, catY, 6, 6), new Color(28, 30, 36));
         // Head
-        sb.Draw(_pixel, new Rectangle(catX + 1, catY + 3, 12, 10), new Color(30, 32, 38));
+        sb.Draw(_pixel, new Rectangle(catX + 2, catY + 6, 24, 20), new Color(30, 32, 38));
         // White muzzle + asymmetric white nose mark
-        sb.Draw(_pixel, new Rectangle(catX + 4, catY + 8, 6, 4), new Color(236, 242, 245));
-        sb.Draw(_pixel, new Rectangle(catX + 5, catY + 6, 3, 2), new Color(236, 242, 245));
+        sb.Draw(_pixel, new Rectangle(catX + 8, catY + 16, 12, 8), new Color(236, 242, 245));
+        sb.Draw(_pixel, new Rectangle(catX + 10, catY + 12, 6, 4), new Color(236, 242, 245));
         // Black chin patch
-        sb.Draw(_pixel, new Rectangle(catX + 6, catY + 12, 3, 2), new Color(20, 22, 26));
+        sb.Draw(_pixel, new Rectangle(catX + 12, catY + 24, 6, 4), new Color(20, 22, 26));
         // Cool light-green eyes
-        sb.Draw(_pixel, new Rectangle(catX + 3, catY + 6, 2, 2), new Color(132, 255, 178));
-        sb.Draw(_pixel, new Rectangle(catX + 9, catY + 6, 2, 2), new Color(132, 255, 178));
+        sb.Draw(_pixel, new Rectangle(catX + 6, catY + 12, 4, 4), new Color(132, 255, 178));
+        sb.Draw(_pixel, new Rectangle(catX + 18, catY + 12, 4, 4), new Color(132, 255, 178));
 
         // Radio text
-        PixelFont.DrawString(sb, _pixel, "M.I.M.I.R. // SVALBARD", new Vector2(boxX + 38, boxY + 5), new Color(132, 255, 178), 1);
+        PixelFont.DrawString(sb, _pixel, "M.I.M.I.R. // SVALBARD", new Vector2(boxX + 76, boxY + 10), new Color(132, 255, 178), 2);
         string trimmed = message.Length > 68 ? message[..65] + "..." : message;
-        PixelFont.DrawString(sb, _pixel, trimmed, new Vector2(boxX + 38, boxY + 17), new Color(230, 238, 245), 1);
+        PixelFont.DrawString(sb, _pixel, trimmed, new Vector2(boxX + 76, boxY + 34), new Color(230, 238, 245), 2);
     }
 
     private void DrawBar(SpriteBatch sb, int x, int y, int width, int height, float ratio, Color fill)

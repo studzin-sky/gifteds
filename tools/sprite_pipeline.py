@@ -5,9 +5,9 @@ GIFTEDS — AI-Native Pixel Art Sprite Pipeline CLI
 Transforms raw AI-generated character frames, tiles, or props into clean,
 engine-ready pixel-art assets for MonoGame + LDtk:
   1. Chroma-key / solid background removal with configurable tolerance
-  2. Tight bounding-box crop & Nearest-Neighbor downscale to target pixel grid
+  2. Tight bounding-box crop & pixel-art-aware downscale (grid block sampling, BOX, or LANCZOS)
   3. Anchor alignment (default: bottom-center foot baseline for characters)
-  4. Optional palette quantization (hex list, palette file, or built-in preset)
+  4. Crisp alpha thresholding & optional palette quantization (hex list, palette file, or built-in preset)
   5. Optional horizontal spritesheet packing + JSON metadata manifest
 
 Usage examples:
@@ -219,6 +219,119 @@ def quantize_to_palette(
     return rgba
 
 
+def clean_faint_alpha(img: "Image.Image", min_alpha: int = 16) -> "Image.Image":
+    """Zero out near-invisible alpha noise (e.g. AI PNG fringe with alpha 1..15)."""
+    rgba = img.convert("RGBA")
+    pixels = rgba.load()
+    width, height = rgba.size
+    for y in range(height):
+        for x in range(width):
+            r, g, b, a = pixels[x, y]
+            if a < min_alpha:
+                pixels[x, y] = (0, 0, 0, 0)
+    return rgba
+
+
+def threshold_alpha(img: "Image.Image", threshold: int = 128) -> "Image.Image":
+    """Snap semi-transparent sprite edges to crisp binary alpha (0 or 255)."""
+    if threshold <= 0:
+        return img
+    rgba = img.convert("RGBA")
+    pixels = rgba.load()
+    width, height = rgba.size
+    for y in range(height):
+        for x in range(width):
+            r, g, b, a = pixels[x, y]
+            if a < threshold:
+                pixels[x, y] = (0, 0, 0, 0)
+            else:
+                pixels[x, y] = (r, g, b, 255)
+    return rgba
+
+
+def downsample_pixel_grid(img: "Image.Image", block_size: int) -> "Image.Image":
+    """Downscale an upscaled pixel-art image by an exact integer block factor.
+
+    Samples the inner core of each block (avoiding 1px compression/anti-aliasing
+    artifacts at block borders) and picks the median opaque color when at least
+    half the core pixels are opaque, preserving crisp 1:1 native pixel art with
+    zero mixels.
+    """
+    rgba = img.convert("RGBA")
+    w, h = rgba.size
+    out_w = w // block_size
+    out_h = h // block_size
+    out = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
+    src_px = rgba.load()
+    dst_px = out.load()
+
+    # Use inner core of each block to avoid border JPEG/AA bleed
+    margin = block_size // 4 if block_size >= 4 else 0
+    offsets = range(margin, block_size - margin) if block_size - 2 * margin > 0 else range(block_size)
+    core_count = len(offsets) * len(offsets)
+
+    for oy in range(out_h):
+        by = oy * block_size
+        for ox in range(out_w):
+            bx = ox * block_size
+            rs: list[int] = []
+            gs: list[int] = []
+            bs: list[int] = []
+            for dy in offsets:
+                for dx in offsets:
+                    r, g, b, a = src_px[bx + dx, by + dy]
+                    if a >= 128:
+                        rs.append(r)
+                        gs.append(g)
+                        bs.append(b)
+            if len(rs) * 2 >= core_count and rs:
+                rs.sort()
+                gs.sort()
+                bs.sort()
+                mid = len(rs) // 2
+                dst_px[ox, oy] = (rs[mid], gs[mid], bs[mid], 255)
+            else:
+                dst_px[ox, oy] = (0, 0, 0, 0)
+    return out
+
+
+def resample_image(
+    img: "Image.Image",
+    target_size: tuple[int, int],
+    resample_mode: str = "auto",
+) -> "Image.Image":
+    """Resize using pixel-art-aware grid sampling or clean area/Lanczos filtering."""
+    src_w, src_h = img.size
+    dst_w, dst_h = target_size
+    if (src_w, src_h) == (dst_w, dst_h):
+        return img.copy()
+
+    is_exact_grid = (
+        src_w > dst_w
+        and src_h > dst_h
+        and src_w % dst_w == 0
+        and src_h % dst_h == 0
+        and (src_w // dst_w) == (src_h // dst_h)
+    )
+
+    if resample_mode == "grid":
+        if is_exact_grid:
+            return downsample_pixel_grid(img, src_w // dst_w)
+        return img.resize((dst_w, dst_h), Image.Resampling.BOX)
+    if resample_mode == "nearest":
+        return img.resize((dst_w, dst_h), Image.Resampling.NEAREST)
+    if resample_mode == "box":
+        return img.resize((dst_w, dst_h), Image.Resampling.BOX)
+    if resample_mode == "lanczos":
+        return img.resize((dst_w, dst_h), Image.Resampling.LANCZOS)
+
+    # "auto": exact integer block downsample when dimensions match a grid,
+    # otherwise clean LANCZOS downscaling (avoids NEAREST aliasing / dropped outlines).
+    if is_exact_grid:
+        return downsample_pixel_grid(img, src_w // dst_w)
+    return img.resize((dst_w, dst_h), Image.Resampling.LANCZOS)
+
+
 def process_sprite(
     img: "Image.Image",
     target_size: tuple[int, int],
@@ -227,32 +340,76 @@ def process_sprite(
     align: str,
     palette: list[tuple[int, int, int]] | None,
     padding: int = 0,
+    resample_mode: str = "auto",
+    alpha_threshold: int = 128,
 ) -> "Image.Image":
     bg_color = parse_bg_color(bg_spec, img)
     cleaned = remove_background(img, bg_color, tolerance)
+    if bg_spec.strip().lower() not in ("none", "off", "") or cleaned.getchannel("A").getextrema()[0] < 255:
+        cleaned = clean_faint_alpha(cleaned)
 
-    bbox = cleaned.getbbox()
     target_w, target_h = target_size
-    canvas = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
-    if bbox is None:
-        return canvas
+    has_transparency = cleaned.getchannel("A").getextrema()[0] < 255
 
     if align == "none":
-        resized = cleaned.resize((target_w, target_h), Image.Resampling.NEAREST)
+        resized = resample_image(cleaned, (target_w, target_h), resample_mode)
+        if has_transparency and alpha_threshold > 0:
+            resized = threshold_alpha(resized, alpha_threshold)
         if palette:
             resized = quantize_to_palette(resized, palette)
         return resized
 
-    cropped = cleaned.crop(bbox)
-    cw, ch = cropped.size
-    avail_w = max(1, target_w - padding * 2)
-    avail_h = max(1, target_h - padding * 2)
+    # In explicit "grid" mode, if the full frame is an exact integer multiple of
+    # target_size, downsample on the native pixel grid first so 1:1 native pixel
+    # art is preserved before integer-pixel alignment (no fractional rescaling!).
+    src_w, src_h = cleaned.size
+    is_exact_grid = (
+        resample_mode == "grid"
+        and src_w > target_w
+        and src_h > target_h
+        and src_w % target_w == 0
+        and src_h % target_h == 0
+        and (src_w // target_w) == (src_h // target_h)
+    )
+    if is_exact_grid:
+        grid_img = downsample_pixel_grid(cleaned, src_w // target_w)
+        bbox = grid_img.getbbox()
+        canvas = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
+        if bbox is None:
+            return canvas
+        cropped = grid_img.crop(bbox)
+        cw, ch = cropped.size
+        avail_w = max(1, target_w - padding * 2)
+        avail_h = max(1, target_h - padding * 2)
+        if cw <= avail_w and ch <= avail_h:
+            resized = cropped
+            new_w, new_h = cw, ch
+        else:
+            scale = min(avail_w / cw, avail_h / ch)
+            new_w = max(1, int(round(cw * scale)))
+            new_h = max(1, int(round(ch * scale)))
+            resized = cropped.resize((new_w, new_h), Image.Resampling.BOX)
+            if alpha_threshold > 0:
+                resized = threshold_alpha(resized, alpha_threshold)
+    else:
+        bbox = cleaned.getbbox()
+        canvas = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
+        if bbox is None:
+            return canvas
 
-    scale = min(avail_w / cw, avail_h / ch)
-    new_w = max(1, int(round(cw * scale)))
-    new_h = max(1, int(round(ch * scale)))
+        cropped = cleaned.crop(bbox)
+        cw, ch = cropped.size
+        avail_w = max(1, target_w - padding * 2)
+        avail_h = max(1, target_h - padding * 2)
 
-    resized = cropped.resize((new_w, new_h), Image.Resampling.NEAREST)
+        scale = min(avail_w / cw, avail_h / ch)
+        new_w = max(1, int(round(cw * scale)))
+        new_h = max(1, int(round(ch * scale)))
+
+        resized = resample_image(cropped, (new_w, new_h), resample_mode)
+        if has_transparency and alpha_threshold > 0:
+            resized = threshold_alpha(resized, alpha_threshold)
+
     if palette:
         resized = quantize_to_palette(resized, palette)
 
@@ -441,6 +598,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Slice each input image horizontally into N equal frames before processing (default: 1).",
     )
     parser.add_argument(
+        "--resample",
+        choices=("auto", "grid", "box", "lanczos", "nearest"),
+        default="auto",
+        help="Resampling filter: 'auto' (exact integer grid block-sampling when divisible, else LANCZOS), 'grid', 'box', 'lanczos', or 'nearest' (default: auto).",
+    )
+    parser.add_argument(
+        "--alpha-threshold",
+        type=int,
+        default=128,
+        help="Binary alpha threshold (0-255) for crisp sprite edges after resampling; 0 disables (default: 128).",
+    )
+    parser.add_argument(
         "--pack-sheet",
         action="store_true",
         help="Pack all processed frames horizontally into a single spritesheet PNG + JSON manifest.",
@@ -481,6 +650,8 @@ def main(argv: Iterable[str] | None = None) -> int:
                     align=args.align,
                     palette=palette,
                     padding=args.padding,
+                    resample_mode=args.resample,
+                    alpha_threshold=args.alpha_threshold,
                 )
                 frame_name = f"{path.stem}_{idx}" if len(sliced) > 1 else path.stem
                 processed_frames.append((frame_name, out_img))
