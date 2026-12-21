@@ -57,14 +57,25 @@ dotnet run --project src/Gifteds.DesktopGL
 
 ## AI-Native Sprite Pipeline
 
-Raw chroma-key (`#00FF00`) sprite strips are converted into clean, bottom-center aligned `64×64` MonoGame spritesheets + JSON manifests with zero `.xnb` Content Pipeline friction:
+Raw chroma-key (`#00FF00`) sprite strips and pixel-art portraits are converted into clean, bottom-center aligned MonoGame spritesheets + JSON manifests with zero `.xnb` Content Pipeline friction. The game renders at **`960×540`** virtual resolution (`2.0×` world camera zoom, integer-snapped) so every asset draws at exact **`1:1`** or **`2:1`** integer scale:
+
+- **Portraits & Mimor mascot:** `128×128` (exact integer block-grid downsample from `1024×1024`)
+- **Heroes, Strider Omniks & Generators:** `64×64` (`32` world units × `2×` zoom = `64×64` `1:1`)
+- **Bastion Omniks & Vektor Boss:** `96×96` (`48` world units × `2×` zoom = `96×96` `1:1`)
+- **Menu & Biome Backdrops:** `960×540` (`1:1`)
 
 ```bash
-# Slice a 4-frame strip, remove #00FF00 + green spill, align feet, and pack
+# Slice a 4-frame hero strip, remove #00FF00 + green spill, align feet, and pack
 python3 tools/sprite_pipeline.py \
   -i raw_assets/kael/kael_run.jpeg \
   -o Content/Sprites/kael_run.png \
-  --frames 4 --size 64x64 --bg-color "#00FF00" --tolerance 45 --padding 1
+  --frames 4 --size 64x64 --bg-color "#00FF00" --tolerance 45 --padding 1 --resample lanczos
+
+# Exact integer pixel-grid downsample for 1024x1024 -> 128x128 portraits (zero mixels)
+python3 tools/sprite_pipeline.py \
+  -i raw_assets/portraits/portrait_kael.png \
+  -o Content/Sprites/portrait_kael.png \
+  --size 128x128 --resample grid
 
 # Self-test the sprite pipeline
 python3 tools/sprite_pipeline.py --self-test
@@ -101,9 +112,10 @@ Drop any `<hero>_<anim>.png` into `Content/Sprites/` and `GameRenderer` loads it
 - [x] Valparaíso LDtk arena, physics solver, 1–4 player input, co-op camera
 - [x] Playable Kael & Volt movesets, 7 elemental reactions, Vektor Puppeteer boss AI
 - [x] Svalbard Main Menu with animated Mimor + Practice Range
-- [x] Kael, Volt, and Magma full 4-anim spritesheets + `96×96` portraits & `SELECT HERO` screen
+- [x] Kael, Volt, and Magma full 4-anim spritesheets + `128×128` portraits & `SELECT HERO` screen
 - [x] Dead Cells–style procedural biome generator (`BiomeGenerator`, JSON rulesets, `IBiomeRule`, Minimap HUD, `F5` seed reroll)
 - [x] Valparaíso `16×16` auto-tiled tileset, parallax dusk harbor backdrop, Omnik & Vektor sprites, platform dive-down
+- [x] `960×540` HD pixel-art virtual resolution, integer-snapped `2.0×` camera, and grid-aware `1:1` sprite pipeline
 - [ ] Playable **Erda** (Earth) and **Vind** (Air) movesets & sprites (unlock remaining 2 roster slots)
 - [ ] Svalbard Hub (M.I.M.I.R. upgrades & Earth holomap biome selector)
 - [ ] **Sektor Śląsk** procedural biome + Xbox GDK packaging
