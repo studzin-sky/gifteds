@@ -8,10 +8,10 @@
 
 ## Current Status (Vertical Slice v0.1)
 
-- **Svalbard Bunker Main Menu:** Animated floating **Mimor** hologram, custom metallic banner & button graphics, `START GAME`, `PRACTICE`, `SETTINGS` (placeholder), and in-game Pause menu.
-- **Playable Arenas:**
-  - **Valparaíso Port (`START GAME`):** Loaded from LDtk JSON (`Content/Maps/valparaiso_arena.ldtk`) via NativeAOT-safe `System.Text.Json` Source Generators. Features Puppeteer boss **Vektor** (2-phase amber `Connected` / 5 s red `Autopilot` tether system + Stagger/*Zwarcie*), **Strider** & **Bastion** Omniks, and **GeneratorNodes**.
-  - **Svalbard Practice Range (`PRACTICE`):** Enemy-free movement, jump, drop-through, and combat sandbox starting solo as **Kael**.
+- **Svalbard Bunker Main Menu & Select Hero Screen:** Animated floating **Mimor** hologram, custom metallic banner & button graphics, riveted-steel 3×2 roster picker (`KAEL`, `VOLT`, `MAGMA`, 2× `LOCKED`), `START GAME`, `PRACTICE`, `SETTINGS` (placeholder), and in-game Pause menu.
+- **Procedural Biomes & Playable Arenas:**
+  - **Valparaíso Port (`START GAME`):** Dead Cells–style seeded procedural biome generator (`BiomeGenerator`) combining an upgradable JSON ruleset (`Content/Biomes/valparaiso.ruleset.json`), extensible `IBiomeRule` validation, and a 10-room LDtk 1.5.3 template pool (`Content/Maps/valparaiso_biome.ldtk`) stitched into a unified `TileMap` with a top-right **Minimap HUD** and live `F5` seed reroll. Rendered with a Pacific dusk parallax backdrop, auto-tiled `16×16` Valparaíso tileset (`Content/Tilesets/valparaiso_tileset.png`), and sprite-animated **Vektor** (Puppeteer boss), **Strider** & **Bastion** Omniks, and **GeneratorNodes**.
+  - **Svalbard Practice Range (`PRACTICE`):** Enemy-free movement, jump, drop-through, and combat sandbox for testing any unlocked hero.
 - **Playable Heroes & Combat:**
   - **Kael (Water):** *Hydro-Cięcie* (cuts Puppeteer tethers), *Wodny Zryw*, *Gejzer*, *Wir Pływu*, Ultimate *Przypływ* — full pixel-art sprite set (`idle`, `run`, `jump`, `attack`).
   - **Magma — Lucia Greco (Fire / Sicily, Etna):** Glass-cannon rushdown with *Ciśnienie Termiczne* (Thermal Pressure passive: consecutive attacks/dashes boost damage up to +40% and speed +20%, leaving scorching ash at max heat at the cost of +25% incoming damage), *Ognista Iskra*, *Zapłon*, *Wybuch Magmy*, *Płonąca Tarcza*, Ultimate *Inferno* — full pixel-art sprite set (`idle`, `run`, `jump`, `attack`).
@@ -44,12 +44,13 @@ dotnet run --project src/Gifteds.DesktopGL
 | Action | Gamepad (1–4) | Keyboard P1 | Keyboard P2 (`F2` to toggle) |
 | :--- | :--- | :--- | :--- |
 | Move | Left Stick / D-Pad | `A` / `D` (`W` / `S` menu) | `Left` / `Right` |
-| Jump / Drop-through | `A` / Down + `A` | `Space` / `S` + `Space` | `RShift` |
+| Jump / Drop-through | `A` / Down or Down + `A` | `Space` / `S` or `S` + `Space` (hold `S` to dive) | `RShift` / `Down` |
 | Primary Attack | `X` | `J` | `Numpad 1` / `O` |
 | Dash / Fade | `B` | `K` | `Numpad 2` / `P` |
 | Special 1 / Special 2 | `Y` / `RT` | `L` / `U` | `Numpad 3` / `Numpad 4` |
 | Ultimate | `LT + RT` or `R3` | `I` | `Numpad 5` |
 | Assists (Left / Right) | `LB` / `RB` | `Q` / `E` | `Numpad 6` / `Numpad 0` |
+| Reroll Biome Seed | — | `F5` (in-run) | — |
 | Pause / Back | `Start` / `B` | `Esc` | `Esc` |
 
 ---
@@ -85,9 +86,11 @@ Drop any `<hero>_<anim>.png` into `Content/Sprites/` and `GameRenderer` loads it
 │   └── Gifteds.WindowsDX12/   # Windows / Xbox GDK launcher (PublishAot-ready)
 ├── tests/Gifteds.Tests/       # xUnit tests (LDtk loader, physics, elemental reactions, boss AI)
 ├── Content/
-│   ├── Maps/                  # LDtk arenas (valparaiso_arena.ldtk)
-│   └── Sprites/               # Processed PNG spritesheets & manifests
-├── tools/                     # CLI sprite_pipeline.py, sprite_gen.py, characters.json
+│   ├── Biomes/                # Upgradable biome ruleset JSONs (valparaiso.ruleset.json)
+│   ├── Maps/                  # LDtk 1.5.3 room pools & arenas (valparaiso_biome.ldtk)
+│   ├── Sprites/               # Processed PNG spritesheets, backdrops, portraits & manifests
+│   └── Tilesets/              # Pixel-perfect 16x16 biome tilesets (valparaiso_tileset.png)
+├── tools/                     # CLI sprite_pipeline.py, sprite_gen.py, build_valparaiso_tileset.py, characters.json
 └── .github/workflows/ci.yml   # Linux DesktopGL + Windows DX12 / NativeAOT CI
 ```
 
@@ -98,8 +101,9 @@ Drop any `<hero>_<anim>.png` into `Content/Sprites/` and `GameRenderer` loads it
 - [x] Valparaíso LDtk arena, physics solver, 1–4 player input, co-op camera
 - [x] Playable Kael & Volt movesets, 7 elemental reactions, Vektor Puppeteer boss AI
 - [x] Svalbard Main Menu with animated Mimor + Practice Range
-- [x] Kael full spritesheet set + Volt run strip + CLI sprite pipeline
-- [ ] Remaining Volt (`idle`, `jump`, `drain`), Omnik, and Vektor sprites
-- [ ] Playable **Fia** (Fire), **Erda** (Earth), and **Vind** (Air) movesets & sprites
+- [x] Kael, Volt, and Magma full 4-anim spritesheets + `96×96` portraits & `SELECT HERO` screen
+- [x] Dead Cells–style procedural biome generator (`BiomeGenerator`, JSON rulesets, `IBiomeRule`, Minimap HUD, `F5` seed reroll)
+- [x] Valparaíso `16×16` auto-tiled tileset, parallax dusk harbor backdrop, Omnik & Vektor sprites, platform dive-down
+- [ ] Playable **Erda** (Earth) and **Vind** (Air) movesets & sprites (unlock remaining 2 roster slots)
 - [ ] Svalbard Hub (M.I.M.I.R. upgrades & Earth holomap biome selector)
-- [ ] Full **Valparaíso** & **Sektor Śląsk** biomes + Xbox GDK packaging
+- [ ] **Sektor Śląsk** procedural biome + Xbox GDK packaging
