@@ -37,6 +37,7 @@ public sealed class HeroEntity
     private float _special2Cooldown;
     private float _mpRegenDelay;
     private float _thermalDecayDelay;
+    private bool _prevDownHeld;
 
     public float ThermalPressure { get; private set; }
     public bool IsOverheated => HeroId == HeroId.Magma && ThermalPressure >= 80f;
@@ -189,13 +190,25 @@ public sealed class HeroEntity
             _jumpBufferTimer = MathF.Max(0f, _jumpBufferTimer - dt);
         }
 
-        // Drop-through one-way platform
-        if (input.MoveY > 0.5f && input.JumpPressed && Body.IsOnOneWay)
+        bool downHeld = input.MoveY > 0.5f;
+        bool downJustPressed = downHeld && !_prevDownHeld;
+        _prevDownHeld = downHeld;
+
+        // Drop / dive down through one-way platforms on Down press or Down + Jump
+        if (Body.IsOnOneWay && (downJustPressed || (downHeld && input.JumpPressed)))
         {
-            Body.IgnoreOneWayTimer = 0.22f;
+            Body.IgnoreOneWayTimer = 0.28f;
             Body.IsGrounded = false;
+            Body.IsOnOneWay = false;
+            Body.Position = new Vector2(Body.Position.X, Body.Position.Y + 2f);
+            Body.Velocity = new Vector2(Body.Velocity.X, MathF.Max(Body.Velocity.Y, input.JumpPressed ? 140f : 95f));
             _coyoteTimer = 0f;
             _jumpBufferTimer = 0f;
+        }
+        else if (!Body.IsGrounded && downHeld && Body.Velocity.Y > 0f)
+        {
+            // Holding Down while falling lets the hero dive cleanly past stacked one-way platforms
+            Body.IgnoreOneWayTimer = MathF.Max(Body.IgnoreOneWayTimer, 0.10f);
         }
 
         if (DashTimer > 0f)
