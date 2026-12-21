@@ -1,0 +1,24 @@
+{
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "frameCount": 2,
+  "align": "bottom-center",
+  "frames": [
+    {
+      "name": "omnik_bastion_idle_raw_0",
+      "index": 0,
+      "x": 0,
+      "y": 0,
+      "width": 64,
+      "height": 64
+    },
+    {
+      "name": "omnik_bastion_idle_raw_1",
+      "index": 1,
+      "x": 64,
+      "y": 0,
+      "width": 64,
+      "height": 64
+    }
+  ]
+}

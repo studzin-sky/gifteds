@@ -19,6 +19,7 @@ public sealed class GameRenderer : IDisposable
 
     private readonly Texture2D _pixel;
     private readonly Dictionary<string, SpriteStrip> _sprites = new(StringComparer.OrdinalIgnoreCase);
+    private Texture2D? _valparaisoTileset;
     private float _animTime;
     private bool _disposed;
 
@@ -29,6 +30,25 @@ public sealed class GameRenderer : IDisposable
         _pixel.SetData([Color.White]);
         Particles = new ParticleSystem();
         LoadSpriteStrips(graphicsDevice);
+        LoadTilesets(graphicsDevice);
+    }
+
+    private void LoadTilesets(GraphicsDevice graphicsDevice)
+    {
+        string tilesetPath = Path.Combine(AppContext.BaseDirectory, "Content", "Tilesets", "valparaiso_tileset.png");
+        if (!File.Exists(tilesetPath))
+            return;
+
+        try
+        {
+            using FileStream stream = File.OpenRead(tilesetPath);
+            _valparaisoTileset = Texture2D.FromStream(graphicsDevice, stream);
+        }
+        catch
+        {
+            // Ignore corrupt or missing tileset; procedural tile fallback remains active.
+            _valparaisoTileset = null;
+        }
     }
 
     private void LoadSpriteStrips(GraphicsDevice graphicsDevice)
@@ -573,9 +593,9 @@ public sealed class GameRenderer : IDisposable
 
     public void Draw(SpriteBatch spriteBatch, GameSession session, CoopCamera camera)
     {
-        // 1. Parallax Valparaiso Port Background (virtual screen space 480x270)
+        // 1. Parallax Background (virtual screen space 480x270)
         spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
-        DrawValparaisoBackground(spriteBatch, camera);
+        DrawBackground(spriteBatch, session, camera);
         spriteBatch.End();
 
         // 2. World Space (Tiles, Generators, Hazards, Tethers, Entities, Projectiles, VFX)
@@ -589,7 +609,7 @@ public sealed class GameRenderer : IDisposable
             effect: null,
             transformMatrix: view);
 
-        DrawTileMap(spriteBatch, session.Map);
+        DrawTileMap(spriteBatch, session.Map, session.IsPractice);
         DrawGenerators(spriteBatch, session.Generators);
         DrawHazards(spriteBatch, session.Hazards);
 
@@ -617,7 +637,73 @@ public sealed class GameRenderer : IDisposable
         spriteBatch.End();
     }
 
-    private void DrawValparaisoBackground(SpriteBatch sb, CoopCamera camera)
+    private void DrawBackground(SpriteBatch sb, GameSession session, CoopCamera camera)
+    {
+        const int w = GameConstants.VirtualWidth;
+        const int h = GameConstants.VirtualHeight;
+
+        if (session.IsPractice)
+        {
+            DrawSvalbardPracticeBackground(sb, camera);
+            return;
+        }
+
+        // Valparaíso dusk harbor parallax backdrop (mirrored wrap for seamless horizontal scroll)
+        if (_sprites.TryGetValue("valparaiso_bg", out SpriteStrip bg))
+        {
+            float scroll = -camera.Position.X * 0.15f;
+            int tileIdx = (int)MathF.Floor(scroll / w);
+            int offsetX = (int)MathF.Round(scroll - tileIdx * w);
+            if (offsetX > 0)
+            {
+                offsetX -= w;
+                tileIdx--;
+            }
+
+            Color tint = new Color(172, 184, 206);
+            for (int i = 0; i < 2; i++)
+            {
+                int drawX = offsetX + i * w;
+                SpriteEffects fx = ((tileIdx + i) & 1) != 0 ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
+                sb.Draw(bg.Texture, new Rectangle(drawX, 0, w, h), null, tint, 0f, Vector2.Zero, fx, 0f);
+            }
+
+            // Subtle dark atmospheric veil so foreground silhouettes and combat VFX pop cleanly
+            sb.Draw(_pixel, new Rectangle(0, 0, w, h), new Color(10, 14, 24, 58));
+            return;
+        }
+
+        DrawValparaisoProceduralBackground(sb, camera);
+    }
+
+    private void DrawSvalbardPracticeBackground(SpriteBatch sb, CoopCamera camera)
+    {
+        const int w = GameConstants.VirtualWidth;
+        const int h = GameConstants.VirtualHeight;
+
+        // Clean Nordic-industrial Svalbard training facility backdrop
+        sb.Draw(_pixel, new Rectangle(0, 0, w, h), new Color(16, 22, 34));
+        sb.Draw(_pixel, new Rectangle(0, 0, w, 64), new Color(20, 28, 42));
+        sb.Draw(_pixel, new Rectangle(0, 64, w, 2), new Color(46, 72, 94));
+
+        // Subtle structural bulkhead ribs with light parallax
+        int ribOffset = (int)(-camera.Position.X * 0.12f) % 96;
+        for (int x = ribOffset - 96; x < w + 96; x += 96)
+        {
+            sb.Draw(_pixel, new Rectangle(x, 0, 12, h), new Color(22, 30, 44));
+            sb.Draw(_pixel, new Rectangle(x + 12, 0, 1, h), new Color(36, 52, 70));
+            // Cool overhead fluorescent strip
+            sb.Draw(_pixel, new Rectangle(x + 28, 18, 40, 2), new Color(110, 210, 235, 110));
+        }
+
+        // Subtle horizontal calibration grid lines
+        for (int y = 96; y < h; y += 48)
+        {
+            sb.Draw(_pixel, new Rectangle(0, y, w, 1), new Color(30, 44, 62, 120));
+        }
+    }
+
+    private void DrawValparaisoProceduralBackground(SpriteBatch sb, CoopCamera camera)
     {
         const int w = GameConstants.VirtualWidth;
         const int h = GameConstants.VirtualHeight;
@@ -683,9 +769,12 @@ public sealed class GameRenderer : IDisposable
         }
     }
 
-    private void DrawTileMap(SpriteBatch sb, TileMap map)
+    private void DrawTileMap(SpriteBatch sb, TileMap map, bool isPractice)
     {
         int ts = map.TileSize;
+        bool useValparaisoTileset = !isPractice && _valparaisoTileset is not null;
+        int hazardFrameCol = ((int)(_animTime * 6f) & 1); // 0 = frame A (0,3), 1 = frame B (1,3)
+
         for (int ty = 0; ty < map.Height; ty++)
         {
             for (int tx = 0; tx < map.Width; tx++)
@@ -696,6 +785,19 @@ public sealed class GameRenderer : IDisposable
 
                 int px = tx * ts;
                 int py = ty * ts;
+
+                if (useValparaisoTileset)
+                {
+                    Rectangle src = kind switch
+                    {
+                        TileKind.Solid => GetSolidTileSource(map, tx, ty),
+                        TileKind.OneWayPlatform => GetOneWayTileSource(map, tx, ty),
+                        TileKind.Hazard => new Rectangle(hazardFrameCol * 16, 3 * 16, 16, 16),
+                        _ => new Rectangle(4 * 16, 0, 16, 16)
+                    };
+                    sb.Draw(_valparaisoTileset!, new Rectangle(px, py, ts, ts), src, Color.White);
+                    continue;
+                }
 
                 switch (kind)
                 {
@@ -739,19 +841,182 @@ public sealed class GameRenderer : IDisposable
         }
     }
 
+    private static bool IsSolidOrOutOfBounds(TileMap map, int tx, int ty)
+    {
+        if (tx < 0 || tx >= map.Width || ty < 0 || ty >= map.Height)
+            return true;
+        return map.GetTile(tx, ty) == TileKind.Solid;
+    }
+
+    private static uint HashCoords(int x, int y)
+    {
+        uint h = unchecked((uint)(x * 73856093) ^ (uint)(y * 19349663));
+        h ^= h >> 13;
+        h *= 0x5bd1e995u;
+        h ^= h >> 15;
+        return h;
+    }
+
+    private static Rectangle GetSolidTileSource(TileMap map, int tx, int ty)
+    {
+        bool top = IsSolidOrOutOfBounds(map, tx, ty - 1);
+        bool bottom = IsSolidOrOutOfBounds(map, tx, ty + 1);
+        bool left = IsSolidOrOutOfBounds(map, tx - 1, ty);
+        bool right = IsSolidOrOutOfBounds(map, tx + 1, ty);
+
+        int col;
+        int row = 0;
+
+        if (!top)
+        {
+            if (!left && !right)
+            {
+                col = 7; // (7,0) Narrow pillar top
+            }
+            else if (!left)
+            {
+                col = 0; // (0,0) Top-Left corner
+            }
+            else if (!right)
+            {
+                col = 2; // (2,0) Top-Right corner
+            }
+            else
+            {
+                // Top-Middle surface, with occasional corrugated container top accents on raised blocks
+                uint cluster = HashCoords(tx / 4, ty / 3) % 16;
+                if (cluster == 0 && bottom)
+                {
+                    col = 0; row = 1; // Rust-red container top
+                }
+                else if (cluster == 1 && bottom)
+                {
+                    col = 2; row = 1; // Harbor-teal container top
+                }
+                else if (cluster == 2 && bottom)
+                {
+                    col = 4; row = 1; // Ochre-yellow container top
+                }
+                else
+                {
+                    col = 1; // (1,0) Top-Middle dock concrete
+                }
+            }
+        }
+        else if (!bottom && left && right)
+        {
+            col = 6; // (6,0) Bottom-Middle ceiling beam
+        }
+        else if (!left && right)
+        {
+            col = 3; // (3,0) Mid-Left wall edge
+        }
+        else if (left && !right)
+        {
+            col = 5; // (5,0) Mid-Right wall edge
+        }
+        else
+        {
+            // Interior fill: deterministic mix of riveted steel, vented panel, cross-brace, and container clusters
+            uint tileHash = HashCoords(tx, ty) % 100;
+            if (tileHash < 50)
+            {
+                col = 4; row = 0; // (4,0) Interior fill A (riveted steel)
+            }
+            else if (tileHash < 70)
+            {
+                col = 6; row = 1; // (6,1) Interior fill B (vented steel panel)
+            }
+            else if (tileHash < 85)
+            {
+                col = 7; row = 1; // (7,1) Interior fill C (bolted cross-brace)
+            }
+            else
+            {
+                // Cohesive shipping container accent color by 3x2 cluster
+                uint containerColor = HashCoords(tx / 3, ty / 2) % 3;
+                col = containerColor switch
+                {
+                    0 => 1, // (1,1) Rust-red container interior
+                    1 => 3, // (3,1) Harbor-teal container interior
+                    _ => 5  // (5,1) Ochre-yellow container interior
+                };
+                row = 1;
+            }
+        }
+
+        return new Rectangle(col * 16, row * 16, 16, 16);
+    }
+
+    private static Rectangle GetOneWayTileSource(TileMap map, int tx, int ty)
+    {
+        bool left = map.GetTile(tx - 1, ty) == TileKind.OneWayPlatform;
+        bool right = map.GetTile(tx + 1, ty) == TileKind.OneWayPlatform;
+
+        int col = (left, right) switch
+        {
+            (false, false) => 3, // (3,2) Single-tile catwalk
+            (false, true) => 0,  // (0,2) Left cap
+            (true, false) => 2,  // (2,2) Right cap
+            (true, true) => 1    // (1,2) Middle span
+        };
+        return new Rectangle(col * 16, 2 * 16, 16, 16);
+    }
+
     private void DrawGenerators(SpriteBatch sb, IReadOnlyList<GeneratorNode> generators)
     {
+        bool hasSprite = _sprites.TryGetValue("valparaiso_generator", out SpriteStrip genStrip);
+
         for (int i = 0; i < generators.Count; i++)
         {
             GeneratorNode gen = generators[i];
             Rectangle r = gen.Bounds.ToRectangle();
+            float ratio = Math.Clamp(gen.Energy / gen.MaxEnergy, 0f, 1f);
 
-            // Pylon housing
+            if (hasSprite)
+            {
+                const int drawSize = 32;
+                var dest = new Rectangle(
+                    r.Center.X - drawSize / 2,
+                    r.Bottom - drawSize + 1,
+                    drawSize,
+                    drawSize);
+
+                Color tint;
+                if (gen.HasEnergy)
+                {
+                    float pulse = 0.85f + 0.15f * MathF.Sin(_animTime * 6f + i);
+                    tint = new Color(
+                        (int)MathF.Round(235 * pulse),
+                        (int)MathF.Round(248 * pulse),
+                        255);
+                }
+                else
+                {
+                    // Dimmed when overloaded/drained
+                    tint = new Color(108, 118, 134);
+                }
+
+                sb.Draw(genStrip.Texture, dest, tint);
+
+                // Compact charge gauge beneath top coil so Volt players can read remaining energy clearly
+                int gaugeW = 14;
+                int gaugeX = r.Center.X - gaugeW / 2;
+                int gaugeY = r.Y - 4;
+                sb.Draw(_pixel, new Rectangle(gaugeX, gaugeY, gaugeW, 2), new Color(14, 18, 26, 210));
+                int fillW = (int)MathF.Round(gaugeW * ratio);
+                if (fillW > 0)
+                {
+                    Color fillColor = gen.HasEnergy ? new Color(76, 224, 255) : new Color(255, 110, 60);
+                    sb.Draw(_pixel, new Rectangle(gaugeX, gaugeY, fillW, 2), fillColor);
+                }
+                continue;
+            }
+
+            // Procedural fallback pylon
             sb.Draw(_pixel, r, new Color(34, 40, 54));
             sb.Draw(_pixel, new Rectangle(r.X + 2, r.Y + 2, r.Width - 4, r.Height - 4), new Color(20, 24, 34));
 
-            // Energy core fill
-            float ratio = Math.Clamp(gen.Energy / gen.MaxEnergy, 0f, 1f);
             int fillH = (int)MathF.Round((r.Height - 8) * ratio);
             if (fillH > 0)
             {
@@ -762,7 +1027,6 @@ public sealed class GameRenderer : IDisposable
                 sb.Draw(_pixel, new Rectangle(r.X + 4, r.Bottom - 4 - fillH, r.Width - 8, fillH), coreColor);
             }
 
-            // Top coil cap
             sb.Draw(_pixel, new Rectangle(r.X - 1, r.Y, r.Width + 2, 3), new Color(255, 180, 60));
         }
     }
@@ -957,6 +1221,63 @@ public sealed class GameRenderer : IDisposable
         }
     }
 
+    private bool TryDrawOmnikSprite(SpriteBatch sb, OmnikEntity o, Rectangle bounds, int index)
+    {
+        string? spriteKey = o.Kind switch
+        {
+            OmnikKind.Strider => "omnik_strider_run",
+            OmnikKind.Bastion => "omnik_bastion_idle",
+            _ => null
+        };
+
+        if (spriteKey is null || !_sprites.TryGetValue(spriteKey, out SpriteStrip strip))
+            return false;
+
+        int frameIndex;
+        int drawSize;
+        if (o.Kind == OmnikKind.Strider)
+        {
+            bool moving = MathF.Abs(o.Body.Velocity.X) > 6f || o.DashAttackTimer > 0f;
+            frameIndex = moving ? (int)(_animTime * 9.5f + index) % strip.FrameCount : 0;
+            drawSize = 34;
+        }
+        else
+        {
+            frameIndex = (int)(_animTime * 3.5f + index) % strip.FrameCount;
+            drawSize = 44;
+        }
+
+        var src = new Rectangle(frameIndex * strip.FrameWidth, 0, strip.FrameWidth, strip.FrameHeight);
+        var dest = new Rectangle(
+            bounds.Center.X - drawSize / 2,
+            bounds.Bottom - drawSize + 1,
+            drawSize,
+            drawSize);
+
+        // Hit/stun flash tinting
+        Color tint = Color.White;
+        if (o.IsStunned && ((int)(_animTime * 20f) & 1) == 0)
+        {
+            tint = new Color(255, 236, 160);
+        }
+        else if (o.Status.ActiveElement != ElementType.None && ((int)(_animTime * 10f) & 1) == 0)
+        {
+            tint = Color.Lerp(Color.White, GetElementColor(o.Status.ActiveElement), 0.35f);
+        }
+
+        SpriteEffects fx = o.FacingRight ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
+        sb.Draw(strip.Texture, dest, src, tint, 0f, Vector2.Zero, fx, 0f);
+
+        // Keep Bastion directional energy shield overlay readable over the sprite
+        if (o.Kind == OmnikKind.Bastion && o.IsShielded)
+        {
+            int shieldX = o.FacingRight ? bounds.Right + 1 : bounds.X - 4;
+            sb.Draw(_pixel, new Rectangle(shieldX, bounds.Y + 2, 3, bounds.Height - 4), new Color(76, 205, 255, 220));
+        }
+
+        return true;
+    }
+
     private void DrawOmniks(SpriteBatch sb, IReadOnlyList<OmnikEntity> omniks)
     {
         for (int i = 0; i < omniks.Count; i++)
@@ -968,38 +1289,41 @@ public sealed class GameRenderer : IDisposable
             Rectangle b = o.Body.Bounds.ToRectangle();
             Color visor = o.Mode == OmnikMode.Connected ? new Color(255, 182, 48) : new Color(255, 64, 64);
 
-            switch (o.Kind)
+            if (!TryDrawOmnikSprite(sb, o, b, i))
             {
-                case OmnikKind.Strider:
-                    // Sleek crimson/gunmetal blade bot
-                    sb.Draw(_pixel, new Rectangle(b.X + 2, b.Y + 4, b.Width - 4, b.Height - 8), new Color(54, 58, 72));
-                    sb.Draw(_pixel, new Rectangle(b.X + 3, b.Y, b.Width - 6, 6), new Color(168, 38, 56));
-                    sb.Draw(_pixel, new Rectangle(b.X + 4, b.Y + 2, b.Width - 8, 2), visor);
-                    // Arm blades
-                    int bladeX = o.FacingRight ? b.Right - 2 : b.X - 5;
-                    sb.Draw(_pixel, new Rectangle(bladeX, b.Y + 9, 7, 3), new Color(210, 220, 235));
-                    sb.Draw(_pixel, new Rectangle(b.X + 2, b.Bottom - 5, 3, 5), new Color(32, 34, 42));
-                    sb.Draw(_pixel, new Rectangle(b.Right - 5, b.Bottom - 5, 3, 5), new Color(32, 34, 42));
-                    break;
+                switch (o.Kind)
+                {
+                    case OmnikKind.Strider:
+                        // Sleek crimson/gunmetal blade bot
+                        sb.Draw(_pixel, new Rectangle(b.X + 2, b.Y + 4, b.Width - 4, b.Height - 8), new Color(54, 58, 72));
+                        sb.Draw(_pixel, new Rectangle(b.X + 3, b.Y, b.Width - 6, 6), new Color(168, 38, 56));
+                        sb.Draw(_pixel, new Rectangle(b.X + 4, b.Y + 2, b.Width - 8, 2), visor);
+                        // Arm blades
+                        int bladeX = o.FacingRight ? b.Right - 2 : b.X - 5;
+                        sb.Draw(_pixel, new Rectangle(bladeX, b.Y + 9, 7, 3), new Color(210, 220, 235));
+                        sb.Draw(_pixel, new Rectangle(b.X + 2, b.Bottom - 5, 3, 5), new Color(32, 34, 42));
+                        sb.Draw(_pixel, new Rectangle(b.Right - 5, b.Bottom - 5, 3, 5), new Color(32, 34, 42));
+                        break;
 
-                case OmnikKind.Bastion:
-                    // Bulky shielded mech
-                    sb.Draw(_pixel, b, new Color(46, 54, 70));
-                    sb.Draw(_pixel, new Rectangle(b.X - 2, b.Y + 3, b.Width + 4, 8), new Color(82, 94, 114));
-                    sb.Draw(_pixel, new Rectangle(b.X + 6, b.Y + 5, b.Width - 12, 3), visor);
-                    if (o.IsShielded)
-                    {
-                        int shieldX = o.FacingRight ? b.Right + 1 : b.X - 4;
-                        sb.Draw(_pixel, new Rectangle(shieldX, b.Y + 2, 3, b.Height - 4), new Color(76, 205, 255, 220));
-                    }
-                    break;
+                    case OmnikKind.Bastion:
+                        // Bulky shielded mech
+                        sb.Draw(_pixel, b, new Color(46, 54, 70));
+                        sb.Draw(_pixel, new Rectangle(b.X - 2, b.Y + 3, b.Width + 4, 8), new Color(82, 94, 114));
+                        sb.Draw(_pixel, new Rectangle(b.X + 6, b.Y + 5, b.Width - 12, 3), visor);
+                        if (o.IsShielded)
+                        {
+                            int shieldX = o.FacingRight ? b.Right + 1 : b.X - 4;
+                            sb.Draw(_pixel, new Rectangle(shieldX, b.Y + 2, 3, b.Height - 4), new Color(76, 205, 255, 220));
+                        }
+                        break;
 
-                case OmnikKind.Viper:
-                    // Hovering ranged drone
-                    sb.Draw(_pixel, new Rectangle(b.X, b.Y + 3, b.Width, b.Height - 6), new Color(64, 70, 88));
-                    sb.Draw(_pixel, new Rectangle(b.X + 4, b.Y + 5, b.Width - 8, 4), visor);
-                    sb.Draw(_pixel, new Rectangle(b.Center.X - 2, b.Bottom - 3, 4, 3), new Color(255, 140, 40));
-                    break;
+                    case OmnikKind.Viper:
+                        // Hovering ranged drone
+                        sb.Draw(_pixel, new Rectangle(b.X, b.Y + 3, b.Width, b.Height - 6), new Color(64, 70, 88));
+                        sb.Draw(_pixel, new Rectangle(b.X + 4, b.Y + 5, b.Width - 8, 4), visor);
+                        sb.Draw(_pixel, new Rectangle(b.Center.X - 2, b.Bottom - 3, 4, 3), new Color(255, 140, 40));
+                        break;
+                }
             }
 
             // Overhead HP + Shield bar
@@ -1034,21 +1358,49 @@ public sealed class GameRenderer : IDisposable
         Color aura = boss.Phase == OmnikMode.Connected
             ? new Color(255, 182, 38)
             : new Color(255, 72, 72);
+        bool isShielded = boss.Phase == OmnikMode.Connected && boss.Tethers.Any(t => t.IsActive && t.Target.IsAlive);
 
-        // Tall trenchcoat cyborg silhouette (Fullmetal Alchemist Puppeteer vibe)
-        sb.Draw(_pixel, new Rectangle(b.X, b.Y + 8, b.Width, b.Height - 8), new Color(28, 26, 42));
-        sb.Draw(_pixel, new Rectangle(b.X - 2, b.Y + 18, b.Width + 4, b.Height - 18), new Color(46, 30, 56));
-        // Head + cybernetic visor
-        sb.Draw(_pixel, new Rectangle(b.X + 4, b.Y, b.Width - 8, 9), new Color(190, 196, 212));
-        sb.Draw(_pixel, new Rectangle(b.X + 5, b.Y + 3, b.Width - 10, 3), aura);
-
-        // Glowing data tendrils from shoulders
-        for (int t = -1; t <= 1; t += 2)
+        if (_sprites.TryGetValue("vektor_idle", out SpriteStrip strip))
         {
-            Vector2 root = new(b.Center.X + t * 8, b.Y + 14);
-            float sway = MathF.Sin(_animTime * 5f + t) * 5f;
-            Vector2 tip = root + new Vector2(t * 10f + sway, -10f);
-            ParticleSystem.DrawLine(sb, _pixel, root, tip, aura * 0.85f, 1.5f);
+            int frameIndex = (int)(_animTime * 4.5f) % strip.FrameCount;
+            var src = new Rectangle(frameIndex * strip.FrameWidth, 0, strip.FrameWidth, strip.FrameHeight);
+            const int drawSize = 48;
+            var dest = new Rectangle(
+                b.Center.X - drawSize / 2,
+                b.Bottom - drawSize + 1,
+                drawSize,
+                drawSize);
+
+            Color tint = boss.IsStunned && ((int)(_animTime * 20f) & 1) == 0
+                ? new Color(255, 232, 150)
+                : Color.White;
+            SpriteEffects fx = boss.FacingRight ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
+            sb.Draw(strip.Texture, dest, src, tint, 0f, Vector2.Zero, fx, 0f);
+        }
+        else
+        {
+            // Tall trenchcoat cyborg silhouette (Fullmetal Alchemist Puppeteer vibe)
+            sb.Draw(_pixel, new Rectangle(b.X, b.Y + 8, b.Width, b.Height - 8), new Color(28, 26, 42));
+            sb.Draw(_pixel, new Rectangle(b.X - 2, b.Y + 18, b.Width + 4, b.Height - 18), new Color(46, 30, 56));
+            // Head + cybernetic visor
+            sb.Draw(_pixel, new Rectangle(b.X + 4, b.Y, b.Width - 8, 9), new Color(190, 196, 212));
+            sb.Draw(_pixel, new Rectangle(b.X + 5, b.Y + 3, b.Width - 10, 3), aura);
+
+            // Glowing data tendrils from shoulders
+            for (int t = -1; t <= 1; t += 2)
+            {
+                Vector2 root = new(b.Center.X + t * 8, b.Y + 14);
+                float sway = MathF.Sin(_animTime * 5f + t) * 5f;
+                Vector2 tip = root + new Vector2(t * 10f + sway, -10f);
+                ParticleSystem.DrawLine(sb, _pixel, root, tip, aura * 0.85f, 1.5f);
+            }
+        }
+
+        // Protective shield ring overlay while connected to active Omnik tethers
+        if (isShielded)
+        {
+            float shieldPulse = 0.65f + 0.35f * MathF.Sin(_animTime * 6f);
+            ParticleSystem.DrawCircleOutline(sb, _pixel, boss.Center, 22f, new Color(255, 196, 68) * shieldPulse, 1.5f);
         }
 
         if (boss.IsTelegraphingEmp)
@@ -1394,6 +1746,8 @@ public sealed class GameRenderer : IDisposable
         if (_disposed)
             return;
         _disposed = true;
+        _valparaisoTileset?.Dispose();
+        _valparaisoTileset = null;
         foreach (SpriteStrip strip in _sprites.Values)
         {
             strip.Texture.Dispose();
