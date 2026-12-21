@@ -4,6 +4,7 @@ using Gifteds.Core.Entities;
 using Gifteds.Core.Input;
 using Gifteds.Core.Rendering;
 using Gifteds.Core.World;
+using Gifteds.Core.World.Generation;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
@@ -28,6 +29,7 @@ public sealed class GiftedsGame : Game
 
     private readonly GraphicsDeviceManager _graphics;
     private readonly List<Vector2> _heroPositions = new(4);
+    private readonly BiomeGenerator _biomeGenerator = new();
 
     private SpriteBatch _spriteBatch = null!;
     private RenderTarget2D _virtualTarget = null!;
@@ -36,6 +38,9 @@ public sealed class GiftedsGame : Game
     private GameSession? _session;
     private CoopCamera _camera = null!;
     private GameRenderer _renderer = null!;
+    private BiomeRuleset? _valparaisoRuleset;
+    private IReadOnlyList<RoomTemplate>? _valparaisoRoomPool;
+    private int _currentSeed;
 
     private KeyboardState _prevMenuKeyboard;
     private GamePadState _prevMenuGamePad;
@@ -43,6 +48,7 @@ public sealed class GiftedsGame : Game
     private GameScreen _screen = GameScreen.MainMenu;
     private int _menuIndex;
     private int _heroIndex;
+    private HeroId _selectedHero = HeroId.Kael;
     private bool _pendingPractice;
     private int _pauseIndex;
 
@@ -82,19 +88,19 @@ public sealed class GiftedsGame : Game
         _renderer = new GameRenderer(GraphicsDevice);
     }
 
-    private void StartRun(bool isPractice, HeroId selectedHero)
+    private void StartRun(bool isPractice, HeroId selectedHero, int? seedOverride = null)
     {
+        _selectedHero = selectedHero;
         if (isPractice)
         {
+            _currentSeed = 0;
             _map = TileMap.CreatePracticeArena();
             _session = new GameSession(_map, initialPlayerCount: 1, isPractice: true, primaryHero: selectedHero);
         }
         else
         {
-            string mapPath = Path.Combine(AppContext.BaseDirectory, "Content", "Maps", "valparaiso_arena.ldtk");
-            _map = File.Exists(mapPath)
-                ? LdtkLoader.LoadFromFile(mapPath)
-                : TileMap.CreateFallbackArena();
+            _currentSeed = seedOverride ?? Random.Shared.Next(1, 1_000_000);
+            _map = GenerateValparaisoMap(_currentSeed);
 
             // Start with 1 player (selected hero) by default; additional players join when extra pads or F2 P2 are active
             int initialPlayers = Math.Max(1, _input.ActivePlayerCount);
@@ -115,6 +121,47 @@ public sealed class GiftedsGame : Game
         _accumulator = 0f;
         _pauseIndex = 0;
         _screen = GameScreen.Playing;
+    }
+
+    private TileMap GenerateValparaisoMap(int seed)
+    {
+        try
+        {
+            string rulesetPath = Path.Combine(AppContext.BaseDirectory, "Content", "Biomes", "valparaiso.ruleset.json");
+            _valparaisoRuleset ??= BiomeRuleset.LoadFromFile(rulesetPath);
+
+            if (_valparaisoRoomPool is null)
+            {
+                string biomeMapPath = Path.Combine(
+                    AppContext.BaseDirectory,
+                    _valparaisoRuleset.LdtkMapPath.Replace('/', Path.DirectorySeparatorChar));
+
+                if (!File.Exists(biomeMapPath))
+                {
+                    biomeMapPath = Path.Combine(AppContext.BaseDirectory, "Content", "Maps", "valparaiso_biome.ldtk");
+                }
+
+                if (File.Exists(biomeMapPath))
+                {
+                    _valparaisoRoomPool = LdtkLoader.LoadRoomPoolFromFile(biomeMapPath);
+                }
+            }
+
+            if (_valparaisoRoomPool is { Count: > 0 })
+            {
+                GeneratedBiome generated = _biomeGenerator.Generate(_valparaisoRuleset, _valparaisoRoomPool, seed);
+                return generated.Map;
+            }
+        }
+        catch
+        {
+            // Fall through gracefully to static LDtk arena or built-in fallback arena.
+        }
+
+        string arenaPath = Path.Combine(AppContext.BaseDirectory, "Content", "Maps", "valparaiso_arena.ldtk");
+        return File.Exists(arenaPath)
+            ? LdtkLoader.LoadFromFile(arenaPath)
+            : TileMap.CreateFallbackArena();
     }
 
     protected override void Update(GameTime gameTime)
@@ -219,6 +266,10 @@ public sealed class GiftedsGame : Game
                 {
                     _pauseIndex = 0;
                     _screen = GameScreen.Paused;
+                }
+                else if (IsKeyPressed(kb, Keys.F5) && _session is { IsPractice: false })
+                {
+                    StartRun(isPractice: false, _selectedHero);
                 }
                 else
                 {

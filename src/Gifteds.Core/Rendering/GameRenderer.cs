@@ -2,6 +2,7 @@ using Gifteds.Core.Camera;
 using Gifteds.Core.Common;
 using Gifteds.Core.Entities;
 using Gifteds.Core.World;
+using Gifteds.Core.World.Generation;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -1160,6 +1161,13 @@ public sealed class GameRenderer : IDisposable
             DrawBar(sb, bx + 52, by + 22, bw - 57, 4, boss.Stagger / boss.MaxStagger, new Color(255, 215, 90));
         }
 
+        // Top-right: Procedural Biome Minimap + Active Seed
+        if (session.Map.Rooms.Count > 0)
+        {
+            int minimapTopY = session.Boss is { IsAlive: true } ? 42 : 6;
+            DrawMinimap(sb, session, minimapTopY);
+        }
+
         // Bottom-left: M.I.M.I.R. ("Mimor") glass-tube cat hologram portrait + dry radio dialogue box
         if (!string.IsNullOrWhiteSpace(session.MimorRadioMessage) && session.MimorRadioTimer > 0f)
         {
@@ -1178,6 +1186,127 @@ public sealed class GameRenderer : IDisposable
             PixelFont.DrawStringCentered(sb, _pixel, "M.I.M.I.R. STANDING BY", new Vector2(240, 142), Color.LightGray, 1);
         }
     }
+
+    private void DrawMinimap(SpriteBatch sb, GameSession session, int topY)
+    {
+        IReadOnlyList<PlacedRoom> rooms = session.Map.Rooms;
+        if (rooms.Count == 0)
+        {
+            return;
+        }
+
+        int minGx = int.MaxValue;
+        int maxGx = int.MinValue;
+        int minGy = int.MaxValue;
+        int maxGy = int.MinValue;
+
+        for (int i = 0; i < rooms.Count; i++)
+        {
+            PlacedRoom r = rooms[i];
+            if (r.GridX < minGx) minGx = r.GridX;
+            if (r.GridX > maxGx) maxGx = r.GridX;
+            if (r.GridY < minGy) minGy = r.GridY;
+            if (r.GridY > maxGy) maxGy = r.GridY;
+        }
+
+        int cols = maxGx - minGx + 1;
+        int rows = maxGy - minGy + 1;
+
+        const int pad = 5;
+        const int gap = 2;
+        const int maxGridW = 104;
+        const int maxGridH = 56;
+
+        int cellW = Math.Clamp((maxGridW - Math.Max(0, cols - 1) * gap) / Math.Max(1, cols), 6, 12);
+        int cellH = Math.Clamp((maxGridH - Math.Max(0, rows - 1) * gap) / Math.Max(1, rows), 4, 8);
+
+        int gridW = cols * cellW + Math.Max(0, cols - 1) * gap;
+        int gridH = rows * cellH + Math.Max(0, rows - 1) * gap;
+
+        int panelW = Math.Max(gridW + pad * 2, 48);
+        int panelH = gridH + pad * 2;
+        int panelX = GameConstants.VirtualWidth - 8 - panelW;
+        int panelY = topY;
+
+        // Nordic-industrial translucent backdrop & bracket corners
+        sb.Draw(_pixel, new Rectangle(panelX, panelY, panelW, panelH), new Color(10, 14, 24, 205));
+        DrawBracketCorners(sb, panelX, panelY, panelW, panelH, new Color(76, 168, 204, 195));
+
+        int originX = panelX + (panelW - gridW) / 2;
+        int originY = panelY + pad;
+
+        HeroEntity? p1 = session.Heroes.Count > 0 ? session.Heroes[0] : null;
+        int tileSize = session.Map.TileSize;
+
+        // 1. Draw doorway connectors between adjacent rooms
+        Color connectorColor = new Color(140, 174, 196, 180);
+        for (int i = 0; i < rooms.Count; i++)
+        {
+            PlacedRoom room = rooms[i];
+            int rx = originX + (room.GridX - minGx) * (cellW + gap);
+            int ry = originY + (room.GridY - minGy) * (cellH + gap);
+
+            if (room.ConnectedDoors.HasFlag(DoorDirection.Right))
+            {
+                sb.Draw(_pixel, new Rectangle(rx + cellW, ry + cellH / 2 - 1, gap, 2), connectorColor);
+            }
+
+            if (room.ConnectedDoors.HasFlag(DoorDirection.Bottom))
+            {
+                sb.Draw(_pixel, new Rectangle(rx + cellW / 2 - 1, ry + cellH, 2, gap), connectorColor);
+            }
+        }
+
+        // 2. Draw room rectangles + highlight P1's active room + player dot
+        for (int i = 0; i < rooms.Count; i++)
+        {
+            PlacedRoom room = rooms[i];
+            int rx = originX + (room.GridX - minGx) * (cellW + gap);
+            int ry = originY + (room.GridY - minGy) * (cellH + gap);
+
+            bool hasPlayer = p1 is not null && room.ContainsWorldPoint(p1.Center, tileSize);
+            Color fill = GetMinimapRoomColor(room.Type);
+            sb.Draw(_pixel, new Rectangle(rx, ry, cellW, cellH), hasPlayer ? fill : fill * 0.78f);
+
+            if (hasPlayer && p1 is not null)
+            {
+                Color hi = new Color(235, 250, 255);
+                sb.Draw(_pixel, new Rectangle(rx - 1, ry - 1, cellW + 2, 1), hi);
+                sb.Draw(_pixel, new Rectangle(rx - 1, ry + cellH, cellW + 2, 1), hi);
+                sb.Draw(_pixel, new Rectangle(rx - 1, ry, 1, cellH), hi);
+                sb.Draw(_pixel, new Rectangle(rx + cellW, ry, 1, cellH), hi);
+
+                Rectangle worldBounds = room.GetWorldBounds(tileSize);
+                float normX = Math.Clamp((p1.Center.X - worldBounds.X) / Math.Max(1f, worldBounds.Width), 0f, 1f);
+                float normY = Math.Clamp((p1.Center.Y - worldBounds.Y) / Math.Max(1f, worldBounds.Height), 0f, 1f);
+                int dotX = rx + (int)MathF.Round(normX * Math.Max(0, cellW - 2));
+                int dotY = ry + (int)MathF.Round(normY * Math.Max(0, cellH - 2));
+                sb.Draw(_pixel, new Rectangle(dotX, dotY, 2, 2), Color.White);
+            }
+        }
+
+        // 3. Active seed + live reroll hint beneath minimap
+        string seedLabel = $"SEED {session.Map.Seed}  [F5]";
+        PixelFont.DrawStringRight(
+            sb,
+            _pixel,
+            seedLabel,
+            new Vector2(GameConstants.VirtualWidth - 8, panelY + panelH + 3),
+            new Color(168, 198, 218),
+            1);
+    }
+
+    private static Color GetMinimapRoomColor(RoomType type) => type switch
+    {
+        RoomType.Start => new Color(64, 228, 255),
+        RoomType.Treasure => new Color(255, 198, 72),
+        RoomType.Shrine => new Color(92, 232, 178),
+        RoomType.Boss => new Color(230, 62, 78),
+        RoomType.Exit => new Color(195, 240, 255),
+        RoomType.Vertical => new Color(112, 134, 162),
+        RoomType.Corridor => new Color(82, 100, 124),
+        _ => new Color(98, 118, 146)
+    };
 
     private void DrawMimorRadioBox(SpriteBatch sb, string message)
     {

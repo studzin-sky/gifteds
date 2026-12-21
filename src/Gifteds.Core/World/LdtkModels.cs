@@ -24,6 +24,9 @@ internal sealed class LdtkLevel
     [JsonPropertyName("pxHei")]
     public int PxHei { get; set; }
 
+    [JsonPropertyName("fieldInstances")]
+    public List<LdtkFieldInstance>? FieldInstances { get; set; }
+
     [JsonPropertyName("layerInstances")]
     public List<LdtkLayerInstance>? LayerInstances { get; set; }
 }
