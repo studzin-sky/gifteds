@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Gifteds.Core.World.Generation;
 using Microsoft.Xna.Framework;
 
 namespace Gifteds.Core.World;
@@ -33,8 +34,20 @@ public sealed class TileMap
     public int WorldWidth => Width * TileSize;
     public int WorldHeight => Height * TileSize;
     public List<EntitySpawn> Spawns { get; }
+    public IReadOnlyList<PlacedRoom> Rooms { get; }
+    public int Seed { get; }
+    public string BiomeId { get; }
 
-    public TileMap(string levelName, int width, int height, int tileSize, TileKind[]? tiles = null, List<EntitySpawn>? spawns = null)
+    public TileMap(
+        string levelName,
+        int width,
+        int height,
+        int tileSize,
+        TileKind[]? tiles = null,
+        List<EntitySpawn>? spawns = null,
+        IReadOnlyList<PlacedRoom>? rooms = null,
+        int seed = 0,
+        string biomeId = "")
     {
         if (width <= 0) throw new ArgumentOutOfRangeException(nameof(width));
         if (height <= 0) throw new ArgumentOutOfRangeException(nameof(height));
@@ -48,6 +61,9 @@ public sealed class TileMap
             ? tiles
             : new TileKind[width * height];
         Spawns = spawns ?? [];
+        Rooms = rooms ?? Array.Empty<PlacedRoom>();
+        Seed = seed;
+        BiomeId = biomeId ?? string.Empty;
     }
 
     public TileKind GetTile(int tx, int ty)

@@ -1,0 +1,26 @@
+{
+  "biomeId": "valparaiso_port",
+  "displayName": "Valparaiso Port",
+  "ldtkMapPath": "Content/Maps/valparaiso_biome.ldtk",
+  "roomWidthTiles": 20,
+  "roomHeightTiles": 12,
+  "mainPathMinRooms": 5,
+  "mainPathMaxRooms": 8,
+  "branchRules": [
+    {
+      "roomType": "Treasure",
+      "minCount": 1,
+      "maxCount": 2,
+      "minDepth": 1,
+      "maxDepth": 6,
+      "required": true
+    }
+  ],
+  "allowFlipX": true,
+  "maxConsecutiveSameType": 2,
+  "verticalChance": 0.3,
+  "loopChance": 0.2,
+  "minEnemiesPerCombatRoom": 1,
+  "maxEnemiesPerCombatRoom": 3,
+  "difficultyScalePerDepth": 0.15
+}
